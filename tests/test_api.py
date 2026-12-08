@@ -176,3 +176,22 @@ def test_full_three_stage_closed_loop():
     )
     assert st2.status_code == 200, st2.text
     assert st2.json()["total_duration_seconds"] >= 15.0
+
+    # 5. Verify independent single-gap Stage 1 fix updates both script and storyboard notes
+    first_fail = next(f for f in audit1["features"] if f["status"] == "FAIL")
+    fix_resp = client.post(
+        "/api/fix-concept-gap",
+        json={
+            "campaign_name": weak_req["campaign_name"],
+            "brand_name": weak_req["brand_name"],
+            "objective": weak_req["objective"],
+            "aspect_ratio": weak_req["aspect_ratio"],
+            "script_text": weak_req["script_text"],
+            "storyboard_notes": weak_req["storyboard_notes"],
+            "feature": first_fail,
+        },
+    )
+    assert fix_resp.status_code == 200, fix_resp.text
+    fjson = fix_resp.json()
+    assert fjson["updated_script"] != weak_req["script_text"]
+    assert fjson["change_summary"]

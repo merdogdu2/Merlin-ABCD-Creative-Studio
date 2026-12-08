@@ -409,6 +409,43 @@ function renderPillarBars(containerSel, pillarScores) {
     .join("");
 }
 
+function inferTargetScene(f) {
+  if (f.target_scene_number) return Number(f.target_scene_number);
+  if (f.first_5s_critical) return 1;
+  if (f.pillar === "DIRECTION") return Math.max(1, state.scenes.length || 3);
+  if (f.pillar === "CONNECTION") return Math.min(2, Math.max(1, state.scenes.length || 2));
+  return 1;
+}
+
+async function fixSingleConceptGap(feature, btnEl) {
+  const origText = btnEl.textContent;
+  btnEl.disabled = true;
+  btnEl.textContent = "Applying fix…";
+  try {
+    const resp = await api("/api/fix-concept-gap", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        campaign_name: $("#input-campaign").value.trim() || "Campaign",
+        brand_name: $("#input-brand").value.trim() || "Brand",
+        objective: $("#input-objective").value,
+        aspect_ratio: $("#input-aspect").value,
+        script_text: $("#input-script").value.trim(),
+        storyboard_notes: $("#input-notes").value.trim(),
+        feature,
+      }),
+    });
+    $("#input-script").value = resp.updated_script;
+    $("#input-notes").value = resp.updated_storyboard_notes;
+    toast(resp.change_summary || `Fixed ${feature.name} — re-auditing…`);
+    await runConceptAudit();
+  } catch (err) {
+    toast(err.message, true);
+    btnEl.disabled = false;
+    btnEl.textContent = origText;
+  }
+}
+
 function renderFeatureRows(containerSel, features, filterMode, enablePatchAndSeek) {
   const filtered = features.filter((f) => {
     if (filterMode === "issues") return f.status !== "PASS";
@@ -422,13 +459,36 @@ function renderFeatureRows(containerSel, features, filterMode, enablePatchAndSee
   }
 
   $(containerSel).innerHTML = filtered
-    .map((f) => {
-      const canPatch = enablePatchAndSeek && f.status !== "PASS" && f.target_scene_number && (f.suggested_prompt_patch || f.suggested_super_patch);
+    .map((f, idx) => {
+      const isGap = f.status !== "PASS";
+      const targetScene = inferTargetScene(f);
       const tsChip = f.timestamp
         ? enablePatchAndSeek
           ? `<button type="button" class="ts-link" data-ts="${escapeHtml(f.timestamp)}">&#9654; ${escapeHtml(f.timestamp)}</button>`
           : `<span class="mono-chip">${escapeHtml(f.timestamp)}</span>`
         : "";
+
+      let actionFooter = "";
+      if (isGap && enablePatchAndSeek) {
+        actionFooter = `
+          <div class="feature-patch-bar">
+            <span class="mono-meta">Targets Scene ${targetScene}</span>
+            <button type="button" class="btn btn-tonal btn-sm btn-patch-scene"
+              data-scene="${targetScene}"
+              data-prompt="${escapeHtml(f.suggested_prompt_patch || f.recommendation || "")}"
+              data-super="${escapeHtml(f.suggested_super_patch || "")}">
+              Fix Scene ${targetScene} &amp; regenerate &rarr;
+            </button>
+          </div>`;
+      } else if (isGap && !enablePatchAndSeek) {
+        actionFooter = `
+          <div class="feature-patch-bar">
+            <span class="mono-meta">Updates script &amp; storyboard notes</span>
+            <button type="button" class="btn btn-tonal-green btn-sm btn-fix-concept-gap" data-fidx="${idx}">
+              Fix this gap
+            </button>
+          </div>`;
+      }
 
       return `
         <div class="feature-row">
@@ -442,20 +502,8 @@ function renderFeatureRows(containerSel, features, filterMode, enablePatchAndSee
             ${tsChip}
           </div>
           <p class="feature-evidence">${escapeHtml(f.evidence)}</p>
-          ${f.status !== "PASS" ? `<p class="feature-rec"><strong>Recommendation:</strong> ${escapeHtml(f.recommendation)}</p>` : ""}
-          ${
-            canPatch
-              ? `<div class="feature-patch-bar">
-                   <span class="mono-meta">Targets Scene ${f.target_scene_number}</span>
-                   <button type="button" class="btn btn-tonal btn-sm btn-patch-scene"
-                     data-scene="${f.target_scene_number}"
-                     data-prompt="${escapeHtml(f.suggested_prompt_patch || "")}"
-                     data-super="${escapeHtml(f.suggested_super_patch || "")}">
-                     Patch Scene ${f.target_scene_number} &amp; regenerate &rarr;
-                   </button>
-                 </div>`
-              : ""
-          }
+          ${isGap ? `<p class="feature-rec"><strong>Recommendation:</strong> ${escapeHtml(f.recommendation)}</p>` : ""}
+          ${actionFooter}
         </div>`;
     })
     .join("");
@@ -478,6 +526,15 @@ function renderFeatureRows(containerSel, features, filterMode, enablePatchAndSee
       .forEach((btn) => {
         btn.addEventListener("click", () => {
           applyScenePatch(Number(btn.dataset.scene), btn.dataset.prompt, btn.dataset.super);
+        });
+      });
+  } else {
+    $(containerSel)
+      .querySelectorAll(".btn-fix-concept-gap")
+      .forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const feat = filtered[Number(btn.dataset.fidx)];
+          if (feat) fixSingleConceptGap(feat, btn);
         });
       });
   }
@@ -1046,7 +1103,10 @@ function bindEvents() {
   $("#btn-apply-fixes").addEventListener("click", () => {
     if (!state.preAudit?.improved_script) return;
     $("#input-script").value = state.preAudit.improved_script;
-    toast("Applied ABCD-optimized script — re-running audit…");
+    if (state.preAudit.improved_storyboard_notes) {
+      $("#input-notes").value = state.preAudit.improved_storyboard_notes;
+    }
+    toast("Applied ABCD-optimized script & storyboard notes — re-running audit…");
     runConceptAudit();
   });
 

@@ -23,6 +23,8 @@ from backend.schemas import (
     AssessVideoResponse,
     AuditConceptRequest,
     AuditConceptResponse,
+    FixConceptGapRequest,
+    FixConceptGapResponse,
     PlanRemediatedScenesRequest,
     PlanRemediatedScenesResponse,
     ScenePlan,
@@ -177,6 +179,7 @@ Return ONLY valid JSON matching this exact structure (no markdown fences):
   "executive_summary": "2-sentence sharp executive assessment of pre-production readiness",
   "top_priority_fixes": ["Fix 1", "Fix 2", "Fix 3"],
   "improved_script": "Full rewritten script preserving brand intent while fixing all failed/partial ABCD gaps",
+  "improved_storyboard_notes": "Updated frame-by-frame storyboard visual direction aligned with improved_script (removing any slow/wide contradictions and specifying brand palette, framing, and CTA card)",
   "features": [
     {{
       "feature_id": "<exact feature_id from rubric above>",
@@ -270,7 +273,55 @@ Rules for scenes:
         features=feature_objs,
         scenes=scenes,
         improved_script=payload.get("improved_script", req.script_text),
+        improved_storyboard_notes=payload.get("improved_storyboard_notes", req.storyboard_notes),
         estimated_veo_cost_usd=cost,
+    )
+
+
+def vertex_fix_concept_gap(req: FixConceptGapRequest) -> FixConceptGapResponse:
+    """Surgically update script & storyboard notes to fix ONE specific ABCD gap."""
+    client = _get_vertex_client()
+    f = req.feature
+    prompt = f"""You are a Google YouTube Creative Director making a surgical pre-production edit to fix ONE specific ABCD gap.
+
+CAMPAIGN: {req.campaign_name} | BRAND: {req.brand_name} | OBJECTIVE: {req.objective} | FORMAT: {req.aspect_ratio}
+
+CURRENT SCRIPT:
+{req.script_text}
+
+CURRENT STORYBOARD NOTES:
+{req.storyboard_notes or '(none)'}
+
+TARGET GAP TO FIX (fix THIS specific issue cleanly without discarding unrelated parts of the concept):
+- Feature: {f.name} ({f.pillar})
+- Status: {f.status}
+- Evidence: {f.evidence}
+- Recommendation: {f.recommendation}
+
+IMPORTANT: Update BOTH `updated_script` AND `updated_storyboard_notes` so they stay 100% consistent with each other (no contradictions between Frame 1 notes and script beats!).
+
+Return ONLY valid JSON (no markdown fences):
+{{
+  "updated_script": "Full updated script with this specific gap resolved",
+  "updated_storyboard_notes": "Full updated storyboard notes aligned with the fix",
+  "change_summary": "1-sentence description of the exact edit made"
+}}
+"""
+    response = client.models.generate_content(
+        model=runtime_config.gemini_model,
+        contents=[prompt],
+        config=types.GenerateContentConfig(
+            temperature=0.2,
+            max_output_tokens=4096,
+            response_mime_type="application/json",
+        ),
+    )
+    payload = _extract_json_payload(response.text or "{}")
+    return FixConceptGapResponse(
+        mode_used="vertex",
+        updated_script=str(payload.get("updated_script") or req.script_text),
+        updated_storyboard_notes=str(payload.get("updated_storyboard_notes") or req.storyboard_notes),
+        change_summary=str(payload.get("change_summary") or f"Applied fix for {f.name}."),
     )
 
 

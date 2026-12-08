@@ -63,7 +63,25 @@ class AuditConceptResponse(BaseModel):
     features: list[ABCDFeatureResult]
     scenes: list[ScenePlan]
     improved_script: str
+    improved_storyboard_notes: str = ""
     estimated_veo_cost_usd: float
+
+
+class FixConceptGapRequest(BaseModel):
+    campaign_name: str
+    brand_name: str
+    objective: Literal["Awareness", "Consideration", "Action"] = "Awareness"
+    aspect_ratio: Literal["16:9", "9:16"] = "16:9"
+    script_text: str
+    storyboard_notes: str = ""
+    feature: ABCDFeatureResult
+
+
+class FixConceptGapResponse(BaseModel):
+    mode_used: Literal["demo", "vertex"]
+    updated_script: str
+    updated_storyboard_notes: str
+    change_summary: str
 
 
 class GenerateSceneRequest(BaseModel):

@@ -29,6 +29,7 @@ from backend.demo_service import (
     DEMO_PRESETS,
     demo_assess_video,
     demo_audit_concept,
+    demo_fix_concept_gap,
     demo_plan_remediated_scenes,
 )
 from backend.schemas import (
@@ -37,6 +38,8 @@ from backend.schemas import (
     AuditConceptRequest,
     AuditConceptResponse,
     ConfigUpdateRequest,
+    FixConceptGapRequest,
+    FixConceptGapResponse,
     GenerateSceneRequest,
     GenerateSceneResponse,
     PlanRemediatedScenesRequest,
@@ -56,6 +59,7 @@ from backend.storage import (
 from backend.vertex_service import (
     vertex_assess_video,
     vertex_audit_concept,
+    vertex_fix_concept_gap,
     vertex_generate_scene_video,
     vertex_plan_remediated_scenes,
 )
@@ -246,6 +250,21 @@ def audit_concept(req: AuditConceptRequest) -> AuditConceptResponse:
         },
     )
     return result
+
+
+@app.post("/api/fix-concept-gap", response_model=FixConceptGapResponse)
+def fix_concept_gap(req: FixConceptGapRequest) -> FixConceptGapResponse:
+    """Surgically fix ONE specific ABCD gap in the Stage 1 script & storyboard notes."""
+    try:
+        if runtime_config.mode == "vertex":
+            return vertex_fix_concept_gap(req)
+        return demo_fix_concept_gap(req)
+    except ValueError as exc:
+        logger.exception("Single-gap fix validation error: %s", exc)
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("Single-gap fix failed: %s", exc)
+        raise HTTPException(status_code=500, detail=f"Failed to fix gap: {exc}") from exc
 
 
 def _run_scene_job(job_id: str, req: GenerateSceneRequest, mode: str) -> None:

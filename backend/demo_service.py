@@ -17,6 +17,8 @@ from backend.schemas import (
     AssessVideoResponse,
     AuditConceptRequest,
     AuditConceptResponse,
+    FixConceptGapRequest,
+    FixConceptGapResponse,
     PlanRemediatedScenesRequest,
     PlanRemediatedScenesResponse,
     ScenePlan,
@@ -445,6 +447,12 @@ def demo_audit_concept(req: AuditConceptRequest, project_id: str) -> AuditConcep
         f"Voiceover: 'Pre-register now for early access tickets!' CTA: 'PRE-REGISTER NOW · EARLY ACCESS'."
     )
 
+    improved_storyboard_notes = (
+        f"Frame 1: Bright, high-contrast tight close-up action opening with {req.brand_name} logo & brand palette visible inside 00:00–00:03.\n"
+        f"Frame 2: Tight expressive close-ups of smiling families/characters inside {req.brand_name}'s signature color world & sonic identity.\n"
+        f"Frame 3: High-energy climax + prominent {req.brand_name} lockup and bold centered CTA super ('PRE-REGISTER NOW · EARLY ACCESS')."
+    )
+
     total_secs = sum(s.duration_seconds for s in scenes)
     cost = estimate_veo_cost(req.veo_model, total_secs, resolution="720p")
 
@@ -471,7 +479,68 @@ def demo_audit_concept(req: AuditConceptRequest, project_id: str) -> AuditConcep
         features=features,
         scenes=scenes,
         improved_script=improved_script,
+        improved_storyboard_notes=improved_storyboard_notes,
         estimated_veo_cost_usd=cost,
+    )
+
+
+def demo_fix_concept_gap(req: FixConceptGapRequest) -> FixConceptGapResponse:
+    """Surgically patch script_text and storyboard_notes in Demo Mode for one specific ABCD feature."""
+    fid = req.feature.feature_id
+    brand = req.brand_name.strip() or "Brand"
+    lines = [ln for ln in req.script_text.splitlines() if ln.strip()] or [req.script_text]
+    notes = req.storyboard_notes.strip()
+    summary = f"Applied targeted fix for {req.feature.name}."
+
+    if fid in ("a_heartbeat_story_arc", "s_immediate_2s_hook"):
+        lines[0] = (
+            f"[00:00-00:06] Dynamic rapid-cut close-up action burst straight into {brand} in bright daylight "
+            f"(skipping slow establishing intro)."
+        )
+        notes = re.sub(r"(?i)frame 1:[^\n]*", f"Frame 1: Immediate high-energy close-up action hook inside {brand}.", notes) if "frame 1:" in notes.lower() else (f"Frame 1: Immediate high-energy close-up action hook inside {brand}.\n" + notes).strip()
+        summary = "Replaced slow opening in Scene 1 & Frame 1 notes with an immediate dynamic action hook."
+    elif fid == "a_tightly_framed_overall":
+        lines[0] = lines[0] + " Tight close-up framing in bright, high-contrast daylight for mobile clarity."
+        notes = re.sub(r"(?i)wide scenic[^\n.]*", "Tight bright high-contrast close-up framing", notes)
+        summary = "Upgraded framing to bright, high-contrast tight close-ups across script and storyboard notes."
+    elif fid == "a_has_audio":
+        lines[0] = re.sub(r"(?i)no voiceover[^.]*\.?", "", lines[0]).strip() + f" Energetic SFX at 00:00 + upbeat voiceover introducing {brand}."
+        summary = "Added immediate 00:00 SFX and energetic opening voiceover."
+    elif fid in ("a_has_supers", "a_supers_w_audio"):
+        lines[0] = lines[0].rstrip() + f" Super: '{brand.upper()} · OPENING 2027'."
+        if len(lines) > 1:
+            lines[1] = lines[1].rstrip() + f" Super: 'EXPERIENCE {brand.upper()}'."
+        summary = "Added synchronized on-screen text supers aligned with voiceover beats."
+    elif fid in ("b_brand_visualized", "b_brand_visualized_in_first_5_sec", "b_brand_mention", "b_brand_mention_speech_see_and_say_first_5s"):
+        lines[0] = re.sub(r"(?i)no voiceover[^.]*\.?", "", lines[0]).strip() + f" Prominent {brand} logo visible at 00:02 while upbeat voiceover says: 'Welcome to {brand}!'."
+        notes = (notes + f"\nBrand Cue: Show {brand} logo prominently in Frame 1 (00:00–00:04).").strip()
+        summary = f"Added visual {brand} logo + spoken See & Say brand mention inside 00:00–00:05."
+    elif fid == "b_brand_palette_multiple_brand_elements":
+        notes = (notes + f"\nBrand Identity: Consistent {brand} signature color palette, visual motifs, and sonic jingle across Frames 1–3.").strip()
+        lines[-1] = lines[-1].rstrip() + f" Signature {brand} color palette & sonic sting."
+        summary = f"Added consistent {brand} color palette and sonic identity across all frames."
+    elif fid == "c_people_overall":
+        idx = 1 if len(lines) > 1 else 0
+        lines[idx] = lines[idx].rstrip() + " Tight close-up of a delighted family smiling and cheering together."
+        summary = "Added relatable human close-up reactions in Scene 2."
+    elif fid == "c_casual_language":
+        joined = "\n".join(lines)
+        joined = re.sub(r"(?i)narrator \(formal\):[^\n]+", f"Warm conversational voiceover: 'Ready for the biggest adventure of 2027 at {brand}?'", joined)
+        lines = joined.splitlines()
+        summary = "Replaced formal corporate copy with warm, conversational voiceover."
+    elif fid == "d_visual_cta":
+        lines[-1] = lines[-1].rstrip() + f" Upbeat voiceover: 'Pre-register now for early tickets!' CTA: 'PRE-REGISTER NOW · {brand.upper()}'."
+        notes = (notes + "\nFrame 3 CTA: Bold centered Call-to-Action end card ('PRE-REGISTER NOW').").strip()
+        summary = "Added explicit visual and spoken Call-to-Action in Scene 3."
+    else:
+        lines[0] = lines[0].rstrip() + f" ({req.feature.recommendation})"
+        notes = (notes + f"\nFix: {req.feature.recommendation}").strip()
+
+    return FixConceptGapResponse(
+        mode_used="demo",
+        updated_script="\n".join(lines),
+        updated_storyboard_notes=notes,
+        change_summary=summary,
     )
 
 
