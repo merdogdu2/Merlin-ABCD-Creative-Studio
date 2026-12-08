@@ -653,15 +653,22 @@ def vertex_plan_remediated_scenes(
         for s in req.existing_scenes
     )
 
+    custom_notes = (req.custom_instructions or "").strip()
+    custom_block = (
+        f"\nCUSTOM DIRECTOR NOTES / LAST-SECOND CHANGES (HIGHEST PRIORITY — STRICTLY OBEY EVERY DETAIL):\n{custom_notes}\n"
+        if custom_notes
+        else ""
+    )
+
     prompt = f"""You are a Google YouTube Creative Director & Veo 3.1 prompt engineer.
-Watch the attached video carefully and re-imagine it into 3 cohesive 6-second Veo 3.1 scenes (total 18s, aspect ratio {detected_aspect}) that preserve the original video's characters, visual world, brand identity, and story WHILE FIXING EVERY SINGLE ABCD RECOMMENDATION BELOW.
+Watch the attached video carefully and re-imagine it into 3 cohesive 6-second Veo 3.1 scenes (total 18s, aspect ratio {detected_aspect}) that preserve the original video's characters, visual world, brand identity, and story WHILE FIXING EVERY SINGLE ABCD RECOMMENDATION AND CUSTOM DIRECTOR NOTE BELOW.
 
 CAMPAIGN / BRAND CONTEXT:
 - Campaign: {req.campaign_name}
-- Brand (infer the actual brand shown in the video if different from placeholder): {req.brand_name}
+- Brand (infer the actual brand shown in the video if different from placeholder, unless overridden by Custom Director Notes): {req.brand_name}
 - Objective: {req.objective}
 - Aspect Ratio: {detected_aspect}
-
+{custom_block}
 ABCD RECOMMENDATIONS TO APPLY (MUST FIX ALL OF THESE):
 {issues_txt}
 
@@ -674,6 +681,7 @@ CRITICAL VEO 3.1 + ABCD RULES:
 3. Scene 3 (00:12–00:18) MUST deliver a bright climax + brand lockup + explicit spoken Call-to-Action voiceover AND a punchy 3–5 word CTA in `on_screen_super` (which our stitcher will burn crisply onto the final video).
 4. EVERY scene MUST have a concise, punchy `on_screen_super` (3–5 words, uppercase) that syncs with the spoken voiceover.
 5. IP-SAFE VEO PROMPTS: Never put trademarked third-party entertainment franchise, movie, toy, or copyrighted character names inside `veo_prompt` or `audio_direction` (Veo 3.1 rejects third-party IP names with support code 35561575). Describe those visuals generically (e.g., colorful interlocking plastic brick minifigure in a dark wizard robe casting golden sparks) while placing the real brand/campaign text in `on_screen_super` (which FFmpeg overlays cleanly after Veo renders).
+6. NO GARBLED AI TEXT & STRICT CHARACTER CONTINUITY: Explicitly include 'no text, no letters, no floating captions or watermarks in the video frame' in every `veo_prompt` (so FFmpeg handles all Supers cleanly), and keep the exact same hero character appearance (identical skin tone, hair, outfit, and colors) visible across all 3 scenes.
 
 Return ONLY valid JSON (no markdown fences):
 {{

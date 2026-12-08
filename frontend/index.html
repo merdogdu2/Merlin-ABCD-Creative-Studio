@@ -483,6 +483,13 @@
                   <button type="button" class="btn btn-outlined btn-sm" id="btn-plan-only-stage2">Review fixed prompts in Stage 2</button>
                 </div>
               </div>
+              <div class="m3-field" style="margin-top:12px;">
+                <div class="label-row">
+                  <label for="input-custom-remediate-notes">Last-second changes / custom director instructions <span class="opt-pill">Optional</span></label>
+                  <span class="hint-chip">Overrides &amp; merges with ABCD fixes</span>
+                </div>
+                <textarea id="input-custom-remediate-notes" rows="3" placeholder="Paste any manual tweaks, character continuity notes, or super/CTA changes (e.g., Keep the exact same character across all 3 scenes, remove sky text, change all supers to YOUR BRAND · BOOK NOW)..."></textarea>
+              </div>
               <div class="remediate-progress hidden" id="remediate-progress">
                 <div class="prog-steps">
                   <span class="prog-step" id="rstep-1">1. Planning fixes</span>
@@ -565,6 +572,6 @@
 
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
-  <script type="module" src="/static/app.js?v=9"></script>
+  <script type="module" src="/static/app.js?v=10"></script>
 </body>
 </html>

@@ -1121,8 +1121,14 @@ async function applyAllFixesAndRegenerate(autoGenerate = true) {
   btnPlan.disabled = true;
 
   try {
-    // Step 1: Ask Gemini to watch the video + all FAIL/PARTIAL findings and plan 3 upgraded Veo 3.1 scenes
-    setRemediateStep(1, "Gemini is analyzing the video and building 3 ABCD-optimized Veo 3.1 scenes…");
+    // Step 1: Ask Gemini to watch the video + all FAIL/PARTIAL findings + any custom director notes and plan 3 upgraded Veo 3.1 scenes
+    const customNotes = ($("#input-custom-remediate-notes")?.value || "").trim();
+    setRemediateStep(
+      1,
+      customNotes
+        ? "Gemini is applying your last-second notes + ABCD fixes into 3 upgraded Veo 3.1 scenes…"
+        : "Gemini is analyzing the video and building 3 ABCD-optimized Veo 3.1 scenes…"
+    );
     const planResp = await api("/api/plan-remediated-scenes", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -1136,6 +1142,7 @@ async function applyAllFixesAndRegenerate(autoGenerate = true) {
         gcs_uri: state.stitchedGcsUri,
         existing_scenes: state.scenes,
         features: state.videoAssessment.features,
+        custom_instructions: customNotes,
         veo_model: $("#select-veo-model").value,
       }),
     });

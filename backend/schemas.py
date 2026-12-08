@@ -160,6 +160,7 @@ class PlanRemediatedScenesRequest(BaseModel):
     gcs_uri: Optional[str] = None
     existing_scenes: list[ScenePlan] = Field(default_factory=list)
     features: list[ABCDFeatureResult] = Field(default_factory=list)
+    custom_instructions: str = ""
     veo_model: str = "veo-3.1-fast-generate-001"
 
 

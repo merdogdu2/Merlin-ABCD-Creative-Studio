@@ -142,7 +142,7 @@ def test_full_three_stage_closed_loop():
     assert res2["previous_score"] == score1
     assert res2["verdict"] == "READY_FOR_PRODUCTION"
 
-    # 4. Verify 1-click Plan Remediated Scenes + Super/CTA burn-in stitch
+    # 4. Verify 1-click Plan Remediated Scenes (with custom last-second notes) + Super/CTA burn-in stitch
     plan = client.post(
         "/api/plan-remediated-scenes",
         json={
@@ -153,6 +153,7 @@ def test_full_three_stage_closed_loop():
             "aspect_ratio": "16:9",
             "video_url": stitched["stitched_video_url"],
             "features": a1.json()["features"],
+            "custom_instructions": "Keep exact same character in all 3 scenes and remove sky text.",
             "veo_model": "veo-3.1-fast-generate-001",
         },
     )
@@ -160,6 +161,8 @@ def test_full_three_stage_closed_loop():
     pjson = plan.json()
     assert len(pjson["scenes"]) == 3
     assert all(s["on_screen_super"] for s in pjson["scenes"])
+    assert any("custom director notes" in x.lower() for x in pjson["applied_fixes_summary"])
+    assert "Keep exact same character" in pjson["scenes"][0]["veo_prompt"]
 
     # Stitch with burn_supers=True
     for idx, sc in enumerate(pjson["scenes"]):

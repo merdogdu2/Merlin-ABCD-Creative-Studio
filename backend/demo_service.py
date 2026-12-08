@@ -680,11 +680,15 @@ def demo_plan_remediated_scenes(
     """Build 3 ABCD-optimized scenes incorporating all FAIL/PARTIAL recommendations in Demo Mode."""
     brand = req.brand_name.strip() or "Your Brand"
     issues = [f for f in req.features if f.status != "PASS"]
+    custom_notes = (req.custom_instructions or "").strip()
     fixes_summary = [f"Fixed [{f.pillar}] {f.name}" for f in issues[:5]] or [
         "Bright immediate 0–5s hook + See & Say branding",
         "Relatable human close-ups + conversational voiceover",
         "Explicit visual & spoken Call-to-Action end card",
     ]
+    if custom_notes:
+        fixes_summary.insert(0, f"Applied custom director notes: {custom_notes[:120]}")
+    custom_suffix = f" Director note: {custom_notes}" if custom_notes else ""
 
     scenes = [
         ScenePlan(
@@ -697,6 +701,7 @@ def demo_plan_remediated_scenes(
                 f"Dynamic rapid-cut {detected_aspect} commercial hook in bright high-contrast daylight: "
                 f"immediate kinetic action showcasing {brand} branded logo and signature colors in frame within 00:00–00:03. "
                 f"Tight framing for mobile clarity, energetic camera movement. Voiceover says: Welcome to {brand} — feel the magic right now!"
+                f"{custom_suffix}"
             ),
             audio_direction=f"Punchy SFX at 00:00 + upbeat voiceover says: Welcome to {brand}!",
             on_screen_super=f"{brand.upper()} · DISCOVER NOW",
