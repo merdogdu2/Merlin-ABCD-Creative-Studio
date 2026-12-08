@@ -32,6 +32,7 @@ from backend.demo_service import (
     demo_fix_concept_gap,
     demo_plan_remediated_scenes,
 )
+from backend.doc_parser import extract_text_from_file
 from backend.schemas import (
     AssessVideoRequest,
     AssessVideoResponse,
@@ -59,6 +60,7 @@ from backend.storage import (
 from backend.vertex_service import (
     vertex_assess_video,
     vertex_audit_concept,
+    vertex_extract_brief_from_pdf,
     vertex_fix_concept_gap,
     vertex_generate_scene_video,
     vertex_plan_remediated_scenes,
@@ -224,6 +226,91 @@ async def upload_asset(
     }
 
 
+@app.post("/api/extract-brief")
+async def extract_brief_document(
+    file: UploadFile = File(...),
+    project_id: str = Form(default=""),
+) -> dict[str, Any]:
+    """Upload a PDF deck, Word (.docx) script, or .txt/.md brief and extract script & notes."""
+    pid = project_id.strip() or new_project_id()
+    content = await file.read()
+    if not content:
+        raise HTTPException(status_code=400, detail="Uploaded document is empty.")
+    if len(content) > 40 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Document exceeds 40MB upload limit.")
+
+    orig_name = file.filename or "brief.pdf"
+    ext = Path(orig_name).suffix.lower()
+    if ext not in (".pdf", ".docx", ".txt", ".md"):
+        raise HTTPException(
+            status_code=400,
+            detail="Unsupported document format. Please upload a .pdf, .docx, .txt, or .md file.",
+        )
+
+    dest, url = save_uploaded_file(pid, orig_name, content)
+
+    if ext == ".pdf":
+        if runtime_config.mode == "vertex":
+            try:
+                extracted = vertex_extract_brief_from_pdf(dest)
+                return {
+                    "project_id": pid,
+                    "filename": dest.name,
+                    "url": url,
+                    "file_type": "pdf",
+                    "campaign_name": str(extracted.get("campaign_name") or "").strip(),
+                    "brand_name": str(extracted.get("brand_name") or "").strip(),
+                    "script_text": str(extracted.get("script_text") or "").strip(),
+                    "storyboard_notes": str(extracted.get("storyboard_notes") or "").strip(),
+                    "message": f"Extracted script & visual notes from {orig_name} via Gemini 2.5 Pro (PDF also attached for audit).",
+                }
+            except Exception as exc:
+                logger.warning("PDF extraction via Gemini failed (%s); attaching PDF directly.", exc)
+                return {
+                    "project_id": pid,
+                    "filename": dest.name,
+                    "url": url,
+                    "file_type": "pdf",
+                    "campaign_name": "",
+                    "brand_name": "",
+                    "script_text": "",
+                    "storyboard_notes": "",
+                    "message": f"Attached {orig_name} — Gemini will read it directly during the ABCD audit.",
+                }
+        return {
+            "project_id": pid,
+            "filename": dest.name,
+            "url": url,
+            "file_type": "pdf",
+            "campaign_name": "",
+            "brand_name": "",
+            "script_text": "",
+            "storyboard_notes": "",
+            "message": f"Attached {orig_name}. Switch to Live Vertex AI mode to auto-extract slides/scripts from PDF decks.",
+        }
+
+    # .docx / .txt / .md — extract text locally via stdlib parser
+    try:
+        raw_text = extract_text_from_file(dest).strip()
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not parse {orig_name}: {exc}") from exc
+
+    if not raw_text:
+        raise HTTPException(status_code=400, detail=f"No readable text found inside {orig_name}.")
+
+    return {
+        "project_id": pid,
+        "filename": dest.name,
+        "url": url,
+        "file_type": ext.lstrip("."),
+        "campaign_name": "",
+        "brand_name": "",
+        "script_text": raw_text,
+        "storyboard_notes": "",
+        "message": f"Imported {len(raw_text)} characters from {orig_name} into the script box.",
+    }
+
+
 @app.post("/api/audit-concept", response_model=AuditConceptResponse)
 def audit_concept(req: AuditConceptRequest) -> AuditConceptResponse:
     project_id = req.project_id or new_project_id()
@@ -277,11 +364,15 @@ def _run_scene_job(job_id: str, req: GenerateSceneRequest, mode: str) -> None:
                 aspect_ratio=req.aspect_ratio,
                 veo_model=req.veo_model,
                 resolution=req.resolution,
+                character_reference_image_urls=req.character_reference_image_urls,
             )
         else:
             # Brief realistic pause for visual progress feedback in Demo Mode
             time.sleep(0.5)
-            ref_path = resolve_media_url_to_path(req.scene.reference_image_url or "")
+            ref_url = req.scene.reference_image_url or (
+                req.character_reference_image_urls[0] if req.character_reference_image_urls else ""
+            )
+            ref_path = resolve_media_url_to_path(ref_url)
             out_path = render_demo_scene_mp4(
                 project_id=req.project_id,
                 scene=req.scene,
@@ -316,7 +407,8 @@ def generate_scene(req: GenerateSceneRequest) -> GenerateSceneResponse:
         )
 
     job_id = f"job_{uuid.uuid4().hex[:10]}"
-    est_cost = estimate_veo_cost(req.veo_model, req.scene.duration_seconds, req.resolution)
+    effective_dur = 8 if (mode == "vertex" and req.character_reference_image_urls) else req.scene.duration_seconds
+    est_cost = estimate_veo_cost(req.veo_model, effective_dur, req.resolution)
 
     _jobs[job_id] = {
         "job_id": job_id,

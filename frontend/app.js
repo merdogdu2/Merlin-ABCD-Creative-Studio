@@ -10,6 +10,8 @@ const state = {
   activePresetId: null,
   projectId: null,
   storyboardUrls: [],
+  documentFiles: [],
+  characterRefUrls: [],
   preAudit: null,
   scenes: [],
   patchedSceneNum: null,
@@ -120,8 +122,9 @@ function refreshGovernanceBar() {
 
   const veoModel = $("#select-veo-model")?.value || cfg.veo_model || "veo-3.1-fast-generate-001";
   const res = $("#select-resolution")?.value || "720p";
+  const usingCharRefs = isVertex && state.characterRefUrls.length > 0;
   const totalSec = state.scenes.length
-    ? state.scenes.reduce((acc, s) => acc + Number(s.duration_seconds || 6), 0)
+    ? state.scenes.reduce((acc, s) => acc + (usingCharRefs ? 8 : Number(s.duration_seconds || 6)), 0)
     : Number($("#input-duration")?.value || 18);
   const info = cfg.veo_models?.[veoModel];
   const rate = info ? (res === "1080p" ? info.price_per_sec_1080p : info.price_per_sec_720p) : 0.10;
@@ -168,6 +171,9 @@ function persistSession() {
       SESSION_KEY,
       JSON.stringify({
         projectId: state.projectId,
+        storyboardUrls: state.storyboardUrls,
+        documentFiles: state.documentFiles,
+        characterRefUrls: state.characterRefUrls,
         stitchedUrl: state.stitchedUrl,
         stitchedDuration: state.stitchedDuration,
         stitchedGcsUri: state.stitchedGcsUri,
@@ -186,6 +192,18 @@ function restoreSession() {
     if (!raw) return;
     const saved = JSON.parse(raw);
     if (saved.projectId) state.projectId = saved.projectId;
+    if (Array.isArray(saved.storyboardUrls)) {
+      state.storyboardUrls = saved.storyboardUrls;
+      renderStoryboardThumbs();
+    }
+    if (Array.isArray(saved.documentFiles)) {
+      state.documentFiles = saved.documentFiles;
+      renderDocPills();
+    }
+    if (Array.isArray(saved.characterRefUrls)) {
+      state.characterRefUrls = saved.characterRefUrls;
+      renderCharRefThumbs();
+    }
     if (saved.preAudit) {
       state.preAudit = saved.preAudit;
       $("#nav-stage-1").classList.add("done");
@@ -298,7 +316,15 @@ function applyPreset(presetId) {
   $("#input-brand").value = p.brand_name;
   $("#input-objective").value = p.objective;
   $("#input-aspect").value = p.aspect_ratio;
-  $("#input-duration").value = String(p.target_duration_seconds <= 14 ? 12 : p.target_duration_seconds <= 18 ? 18 : 22);
+  $("#input-duration").value = String(
+    p.target_duration_seconds >= 26
+      ? 30
+      : p.target_duration_seconds <= 14
+      ? 12
+      : p.target_duration_seconds <= 18
+      ? 18
+      : 22
+  );
   $("#input-script").value = p.script_text;
   $("#input-notes").value = p.storyboard_notes;
   renderPresetCards();
@@ -338,8 +364,135 @@ function renderStoryboardThumbs() {
     btn.addEventListener("click", () => {
       state.storyboardUrls.splice(Number(btn.dataset.idx), 1);
       renderStoryboardThumbs();
+      persistSession();
     });
   });
+}
+
+async function handleBriefDocUpload(file) {
+  const lbl = $("#btn-import-brief-label span");
+  const orig = lbl ? lbl.textContent : "Import PDF / Word";
+  if (lbl) lbl.textContent = "Importing…";
+  const fd = new FormData();
+  fd.append("file", file);
+  if (state.projectId) fd.append("project_id", state.projectId);
+  try {
+    const resp = await api("/api/extract-brief", { method: "POST", body: fd });
+    state.projectId = resp.project_id;
+    if (resp.campaign_name) $("#input-campaign").value = resp.campaign_name;
+    if (resp.brand_name) $("#input-brand").value = resp.brand_name;
+    if (resp.script_text) $("#input-script").value = resp.script_text;
+    if (resp.storyboard_notes) $("#input-notes").value = resp.storyboard_notes;
+
+    // Auto-select 30s if the extracted script looks like a 30s spot
+    if (resp.script_text && /00:2[4-9]|00:30|30\s*sec|30s/i.test(resp.script_text)) {
+      $("#input-duration").value = "30";
+      refreshGovernanceBar();
+    }
+
+    state.documentFiles.push({ filename: file.name, url: resp.url, file_type: resp.file_type });
+    renderDocPills();
+    persistSession();
+    toast(resp.message || `Imported ${file.name}`);
+  } catch (err) {
+    toast(err.message, true);
+  } finally {
+    if (lbl) lbl.textContent = orig;
+  }
+}
+
+function renderDocPills() {
+  const box = $("#brief-doc-pills");
+  if (!box) return;
+  if (!state.documentFiles.length) {
+    box.classList.add("hidden");
+    box.innerHTML = "";
+    return;
+  }
+  box.classList.remove("hidden");
+  box.innerHTML = state.documentFiles
+    .map(
+      (doc, idx) => `
+      <span class="doc-pill">
+        <span>${escapeHtml(doc.filename)}</span>
+        <button type="button" class="doc-pill-remove" data-idx="${idx}" title="Remove">&times;</button>
+      </span>`
+    )
+    .join("");
+  box.querySelectorAll(".doc-pill-remove").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.documentFiles.splice(Number(btn.dataset.idx), 1);
+      renderDocPills();
+      persistSession();
+    });
+  });
+}
+
+async function handleCharRefUpload(files) {
+  const remaining = Math.max(0, 3 - state.characterRefUrls.length);
+  if (!remaining) {
+    toast("Veo 3.1 supports up to 3 character/brand reference images. Remove one to add another.", true);
+    return;
+  }
+  for (const file of files.slice(0, remaining)) {
+    const fd = new FormData();
+    fd.append("file", file);
+    if (state.projectId) fd.append("project_id", state.projectId);
+    try {
+      const resp = await api("/api/upload", { method: "POST", body: fd });
+      state.projectId = resp.project_id;
+      state.characterRefUrls.push(resp.url);
+      renderCharRefThumbs();
+      refreshGovernanceBar();
+      renderScenes();
+      persistSession();
+      toast(`Added character/brand reference (${state.characterRefUrls.length}/3): ${file.name}`);
+    } catch (err) {
+      toast(err.message, true);
+    }
+  }
+}
+
+function renderCharRefThumbs() {
+  const strip = $("#char-ref-thumbs");
+  if (strip) {
+    strip.innerHTML = state.characterRefUrls
+      .map(
+        (url, idx) => `
+        <div class="thumb-item">
+          <img src="${escapeHtml(url)}" alt="Character reference ${idx + 1}" />
+          <button type="button" class="thumb-remove" data-idx="${idx}" title="Remove">&times;</button>
+        </div>`
+      )
+      .join("");
+    strip.querySelectorAll(".thumb-remove").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.characterRefUrls.splice(Number(btn.dataset.idx), 1);
+        renderCharRefThumbs();
+        refreshGovernanceBar();
+        renderScenes();
+        persistSession();
+      });
+    });
+  }
+
+  const banner = $("#stage2-char-ref-banner");
+  const mini = $("#stage2-char-ref-thumbs");
+  const txt = $("#stage2-char-ref-text");
+  if (banner && mini) {
+    if (state.characterRefUrls.length) {
+      banner.classList.remove("hidden");
+      if (txt) {
+        txt.textContent = `${state.characterRefUrls.length} character/brand reference image${state.characterRefUrls.length > 1 ? "s" : ""} locked — Veo 3.1 uses 8s clips for consistent subject continuity across all scenes.`;
+      }
+      mini.innerHTML = state.characterRefUrls
+        .map((url, idx) => `<img src="${escapeHtml(url)}" alt="Character ref ${idx + 1}" />`)
+        .join("");
+    } else {
+      banner.classList.add("hidden");
+      mini.innerHTML = "";
+    }
+  }
 }
 
 /* ==================== STAGE 1: PRE-PRODUCTION AUDIT ==================== */
@@ -359,6 +512,8 @@ async function runConceptAudit() {
       script_text: $("#input-script").value.trim(),
       storyboard_notes: $("#input-notes").value.trim(),
       storyboard_image_urls: state.storyboardUrls,
+      document_urls: state.documentFiles.map((d) => d.url),
+      character_reference_image_urls: state.characterRefUrls,
       veo_model: $("#select-veo-model").value,
     };
 
@@ -595,6 +750,7 @@ function renderScenes() {
   const res = $("#select-resolution")?.value || "720p";
   const modelInfo = state.config?.veo_models?.[veoModel];
   const rate = modelInfo ? (res === "1080p" ? modelInfo.price_per_sec_1080p : modelInfo.price_per_sec_720p) : 0.10;
+  const usingCharRefs = state.config?.mode === "vertex" && state.characterRefUrls.length > 0;
 
   renderTimelineStrip();
 
@@ -608,9 +764,10 @@ function renderScenes() {
     .map((scene, idx) => {
       const isPatched = state.patchedSceneNum === scene.scene_number;
       const isLoading = scene.generation_status === "queued" || scene.generation_status === "generating";
-      const sceneCost = (Number(scene.duration_seconds || 6) * rate).toFixed(2);
+      const effDur = usingCharRefs ? 8 : Number(scene.duration_seconds || 6);
+      const sceneCost = (effDur * rate).toFixed(2);
 
-      let mediaHtml = `<span>Ready to generate (${scene.duration_seconds}s &middot; ~$${sceneCost})</span>`;
+      let mediaHtml = `<span>Ready to generate (${effDur}s${usingCharRefs ? " Ref-Lock" : ""} &middot; ~$${sceneCost})</span>`;
       if (isLoading) {
         mediaHtml = `<span style="color:#8ab4f8;font-weight:500;">Rendering ${state.config?.mode === "vertex" ? "on Veo 3.1 (Vertex AI)" : "Demo FFmpeg animatic"}…</span>`;
       } else if (scene.generation_status === "error") {
@@ -724,6 +881,7 @@ async function generateSingleScene(idx) {
         resolution: $("#select-resolution").value,
         brand_name: $("#input-brand").value.trim(),
         campaign_name: $("#input-campaign").value.trim(),
+        character_reference_image_urls: state.characterRefUrls,
       }),
     });
 
@@ -1092,6 +1250,17 @@ function bindEvents() {
 
   $("#input-storyboard-files").addEventListener("change", (e) => {
     if (e.target.files?.length) handleStoryboardUpload(Array.from(e.target.files));
+    e.target.value = "";
+  });
+
+  $("#input-brief-doc")?.addEventListener("change", (e) => {
+    const file = e.target.files?.[0];
+    if (file) handleBriefDocUpload(file);
+    e.target.value = "";
+  });
+
+  $("#input-char-ref-files")?.addEventListener("change", (e) => {
+    if (e.target.files?.length) handleCharRefUpload(Array.from(e.target.files));
     e.target.value = "";
   });
 

@@ -211,16 +211,26 @@ Return ONLY valid JSON matching this exact structure (no markdown fences):
 }}
 
 Rules for scenes:
-- Produce 3 or 4 scenes whose duration_seconds are each strictly 4, 6, or 8 seconds (Veo 3.1 supported lengths) summing close to {req.target_duration_seconds}s.
+- Produce {"5" if req.target_duration_seconds >= 26 else "3 or 4"} scenes whose duration_seconds are each strictly 4, 6, or 8 seconds (Veo 3.1 supported lengths) summing close to {req.target_duration_seconds}s.
 - Keep the scenes faithful to the user's CURRENT script/storyboard (do not silently auto-fix everything in the initial scene plan, so the user sees the real baseline and can apply fixes deliberately).
+- If character or brand reference images are attached, explicitly describe the consistent character/brand subject across scenes so Veo 3.1 maintains visual continuity.
 """
 
     contents: list = [prompt]
-    for url in req.storyboard_image_urls[:4]:
+    for url in req.storyboard_image_urls[:6]:
         img_path = resolve_media_url_to_path(url)
         if img_path and img_path.exists():
             mime = mimetypes.guess_type(str(img_path))[0] or "image/png"
             contents.append(types.Part.from_bytes(data=img_path.read_bytes(), mime_type=mime))
+    for url in req.character_reference_image_urls[:3]:
+        img_path = resolve_media_url_to_path(url)
+        if img_path and img_path.exists():
+            mime = mimetypes.guess_type(str(img_path))[0] or "image/png"
+            contents.append(types.Part.from_bytes(data=img_path.read_bytes(), mime_type=mime))
+    for url in req.document_urls[:3]:
+        doc_path = resolve_media_url_to_path(url)
+        if doc_path and doc_path.exists() and doc_path.suffix.lower() == ".pdf":
+            contents.append(types.Part.from_bytes(data=doc_path.read_bytes(), mime_type="application/pdf"))
 
     response = client.models.generate_content(
         model=runtime_config.gemini_model,
@@ -325,12 +335,39 @@ Return ONLY valid JSON (no markdown fences):
     )
 
 
+def vertex_extract_brief_from_pdf(pdf_path: Path) -> dict:
+    """Use Gemini 2.5 Pro natively on an uploaded PDF deck/storyboard to extract script & visual notes."""
+    client = _get_vertex_client()
+    prompt = """Read this agency campaign PDF (slides, script, and/or storyboard) and extract its content cleanly for pre-production YouTube ABCD evaluation.
+
+Return ONLY valid JSON (no markdown fences):
+{
+  "campaign_name": "Inferred campaign title or empty string",
+  "brand_name": "Inferred brand name or empty string",
+  "script_text": "Clean beat-by-beat script with timing markers like [00:00-00:06] if inferable, preserving all dialogue, VO, and supers",
+  "storyboard_notes": "Concise visual direction, character notes, framing, and scene descriptions extracted from the slides"
+}
+"""
+    pdf_part = types.Part.from_bytes(data=pdf_path.read_bytes(), mime_type="application/pdf")
+    response = client.models.generate_content(
+        model=runtime_config.gemini_model,
+        contents=[pdf_part, prompt],
+        config=types.GenerateContentConfig(
+            temperature=0.1,
+            max_output_tokens=4096,
+            response_mime_type="application/json",
+        ),
+    )
+    return _extract_json_payload(response.text or "{}")
+
+
 def vertex_generate_scene_video(
     project_id: str,
     scene: ScenePlan,
     aspect_ratio: str,
     veo_model: str,
     resolution: str = "720p",
+    character_reference_image_urls: Optional[list[str]] = None,
 ) -> tuple[Path, Optional[str]]:
     """Stage 2: Generate a single 4-8s scene clip via Veo 3.1 on Vertex AI."""
     client = _get_vertex_client()
@@ -343,6 +380,22 @@ def vertex_generate_scene_video(
     if scene.audio_direction.strip():
         prompt_full = f"{prompt_full} Audio: {scene.audio_direction.strip()}"
 
+    ref_images_list: list[types.VideoGenerationReferenceImage] = []
+    for url in (character_reference_image_urls or [])[:3]:
+        ref_path = resolve_media_url_to_path(url)
+        if ref_path and ref_path.exists():
+            mime = mimetypes.guess_type(str(ref_path))[0] or "image/png"
+            ref_images_list.append(
+                types.VideoGenerationReferenceImage(
+                    image=types.Image(image_bytes=ref_path.read_bytes(), mime_type=mime),
+                    reference_type=types.VideoGenerationReferenceType.ASSET,
+                )
+            )
+
+    # Veo 3.1 reference_images requires duration_seconds=8 and does not combine with first-frame image=
+    if ref_images_list:
+        dur = 8
+
     config_kwargs: dict = {
         "number_of_videos": 1,
         "duration_seconds": dur,
@@ -351,12 +404,15 @@ def vertex_generate_scene_video(
         "enhance_prompt": True,
         "generate_audio": True,
     }
+    if ref_images_list:
+        config_kwargs["reference_images"] = ref_images_list
+
     bucket_name = runtime_config.gcs_bucket.strip().removeprefix("gs://").strip("/")
     if bucket_name:
         config_kwargs["output_gcs_uri"] = f"gs://{bucket_name}/abcd-creative-studio/{project_id}/scene_{scene.scene_number:02d}/"
 
     image_arg = None
-    if scene.reference_image_url:
+    if not ref_images_list and scene.reference_image_url:
         ref_path = resolve_media_url_to_path(scene.reference_image_url)
         if ref_path and ref_path.exists():
             mime = mimetypes.guess_type(str(ref_path))[0] or "image/png"

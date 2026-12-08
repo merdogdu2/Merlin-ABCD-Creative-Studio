@@ -195,3 +195,93 @@ def test_full_three_stage_closed_loop():
     fjson = fix_resp.json()
     assert fjson["updated_script"] != weak_req["script_text"]
     assert fjson["change_summary"]
+
+
+def test_docx_import_30s_and_character_reference():
+    import io
+    import zipfile
+
+    client.post("/api/config", json={"mode": "demo"})
+
+    # Build a minimal valid .docx in memory
+    docx_buf = io.BytesIO()
+    doc_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        "<w:body>"
+        "<w:p><w:r><w:t>[00:00-00:06] Fast close-up burst at Aurora Park archway logo with voiceover: Welcome to Aurora Park!</w:t></w:r></w:p>"
+        "<w:p><w:r><w:t>[00:06-00:12] Hero mascot character waves to excited families.</w:t></w:r></w:p>"
+        "<w:p><w:r><w:t>[00:12-00:18] Rollercoaster plunge in daylight.</w:t></w:r></w:p>"
+        "<w:p><w:r><w:t>[00:18-00:24] Kids cheering together in brand colors.</w:t></w:r></w:p>"
+        "<w:p><w:r><w:t>[00:24-00:30] Logo lockup and CTA: Book now for early tickets!</w:t></w:r></w:p>"
+        "</w:body></w:document>"
+    )
+    with zipfile.ZipFile(docx_buf, "w") as zf:
+        zf.writestr("word/document.xml", doc_xml)
+    docx_buf.seek(0)
+
+    ext_resp = client.post(
+        "/api/extract-brief",
+        files={"file": ("campaign_30s.docx", docx_buf.read(), "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
+    )
+    assert ext_resp.status_code == 200, ext_resp.text
+    ext_data = ext_resp.json()
+    assert "[00:24-00:30]" in ext_data["script_text"]
+    pid = ext_data["project_id"]
+
+    # Upload a tiny 1x1 PNG as character reference
+    png_1x1 = (
+        b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+        b"\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc\xf8\xcf\xc0"
+        b"\x00\x00\x03\x01\x01\x00\x18\xdd\x8d\xb0\x00\x00\x00\x00IEND\xaeB`\x82"
+    )
+    up_resp = client.post(
+        "/api/upload",
+        data={"project_id": pid},
+        files={"file": ("hero_char.png", png_1x1, "image/png")},
+    )
+    assert up_resp.status_code == 200, up_resp.text
+    char_url = up_resp.json()["url"]
+
+    # Audit 30s concept -> must produce 5 x 6s scenes = 30s
+    a30 = client.post(
+        "/api/audit-concept",
+        json={
+            "project_id": pid,
+            "campaign_name": "Aurora Park 30s Spot",
+            "brand_name": "Aurora Park",
+            "objective": "Action",
+            "aspect_ratio": "16:9",
+            "target_duration_seconds": 30,
+            "script_text": ext_data["script_text"],
+            "character_reference_image_urls": [char_url],
+        },
+    )
+    assert a30.status_code == 200, a30.text
+    a30_data = a30.json()
+    assert len(a30_data["scenes"]) == 5
+    assert sum(s["duration_seconds"] for s in a30_data["scenes"]) == 30
+
+    # Generate Scene 1 passing character_reference_image_urls
+    g = client.post(
+        "/api/generate-scene",
+        json={
+            "project_id": pid,
+            "scene": a30_data["scenes"][0],
+            "aspect_ratio": "16:9",
+            "veo_model": "veo-3.1-fast-generate-001",
+            "resolution": "720p",
+            "brand_name": "Aurora Park",
+            "campaign_name": "Aurora Park 30s Spot",
+            "character_reference_image_urls": [char_url],
+        },
+    )
+    assert g.status_code == 200, g.text
+    job_id = g.json()["job_id"]
+    for _ in range(30):
+        js = client.get(f"/api/jobs/{job_id}").json()
+        if js["status"] == "ready":
+            assert js["video_url"]
+            break
+        assert js["status"] != "error", js
+        time.sleep(0.25)

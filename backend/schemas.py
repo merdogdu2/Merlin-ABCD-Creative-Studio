@@ -44,10 +44,12 @@ class AuditConceptRequest(BaseModel):
     brand_name: str = Field(..., min_length=1)
     objective: Literal["Awareness", "Consideration", "Action"] = "Awareness"
     aspect_ratio: Literal["16:9", "9:16"] = "16:9"
-    target_duration_seconds: int = Field(default=18, ge=8, le=32)
+    target_duration_seconds: int = Field(default=18, ge=8, le=36)
     script_text: str = Field(..., min_length=10)
     storyboard_notes: str = ""
     storyboard_image_urls: list[str] = Field(default_factory=list)
+    document_urls: list[str] = Field(default_factory=list)
+    character_reference_image_urls: list[str] = Field(default_factory=list)
     veo_model: str = "veo-3.1-fast-generate-001"
 
 
@@ -92,6 +94,7 @@ class GenerateSceneRequest(BaseModel):
     resolution: Literal["720p", "1080p"] = "720p"
     brand_name: str = ""
     campaign_name: str = ""
+    character_reference_image_urls: list[str] = Field(default_factory=list)
 
 
 class GenerateSceneResponse(BaseModel):

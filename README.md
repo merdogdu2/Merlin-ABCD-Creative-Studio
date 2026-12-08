@@ -55,21 +55,21 @@ flowchart LR
 ## Visual Walkthrough
 
 ### Stage 1 &mdash; Script &amp; Storyboard Pre-Production Audit
-Paste a script (or select a built-in `16:9` YouTube In-Stream / `9:16` YouTube Shorts starter campaign) and optionally upload storyboard frames. Gemini evaluates all **13 official ABCDs Detector Core Features**, highlights **First 5s Critical** gaps, offers a 1-click **Apply AI fixes &amp; re-audit**, and breaks the brief into Veo 3.1 scene prompts.
+Import an agency **PDF deck, Word (`.docx`), or `.txt` script** (or select a built-in `16:9` YouTube In-Stream / `9:16` YouTube Shorts starter campaign), choose your target length (`12s`, `18s`, `22s`, or **`30s` 5&times;6s**), and optionally attach storyboard frames plus up to **3 Character / Brand Reference Images**. Gemini evaluates all **13 official ABCDs Detector Core Features**, highlights **First 5s Critical** gaps, provides independent per-gap **Fix this gap** buttons alongside **Apply AI fixes &amp; re-audit**, and breaks the brief into Veo 3.1 scene prompts.
 
 <p align="center">
   <img src="./docs/screenshots/02-stage1-preaudit-scorecard.png" alt="Stage 1 Pre-Production ABCD Audit Scorecard" width="100%" />
 </p>
 
 ### Stage 2 &mdash; Scene-by-Scene Veo 3.1 Animatic Studio &amp; FFmpeg Stitcher
-Edit any scene&rsquo;s Veo 3.1 visual prompt, audio/voiceover cue, on-screen super, or duration (`4s / 6s / 8s`), choose your Veo 3.1 tier (`Fast`, `Lite`, or `Standard`) with a live cost meter, generate individual clips with native audio, and stitch them seamlessly into a preview animatic with a **00:05 YouTube Skip Gate** monitor.
+Edit any scene&rsquo;s Veo 3.1 visual prompt, audio/voiceover cue, on-screen super, or duration (`4s / 6s / 8s`), lock in up to **3 Character / Brand Reference Images** via Veo 3.1 Reference-to-Video (`ASSET`) for cross-scene character continuity, choose your Veo 3.1 tier (`Fast`, `Lite`, or `Standard`) with a live cost meter, generate clips with native audio, and stitch them with broadcast-safe Super/CTA overlays via FFmpeg.
 
 <p align="center">
   <img src="./docs/screenshots/03-stage2-veo-animatic-studio.png" alt="Stage 2 Veo 3.1 Animatic Studio and Stitched Theater" width="100%" />
 </p>
 
 ### Stage 3 &mdash; Multimodal YouTube ABCDs Detector &amp; Closed-Loop Re-Prompt
-Evaluate the stitched animatic &mdash; or upload any existing MP4 rough cut directly &mdash; with clickable timestamp jump-links (`▶ 00:00–00:05`), iteration-over-iteration score deltas (`Iter #1 → Iter #2`), JSON/PDF export, and **1-click Patch Scene &amp; regenerate** buttons that route straight back to the exact failing scene.
+Evaluate the stitched animatic &mdash; or upload any existing MP4 rough cut directly &mdash; with clickable timestamp jump-links (`▶ 00:00–00:05`), iteration-over-iteration score deltas (`Iter #1 → Iter #2`), JSON/PDF export, independent **Fix Scene &amp; regenerate** buttons per gap, and a 1-click **Apply all fixes &amp; regenerate video** pipeline.
 
 <p align="center">
   <img src="./docs/screenshots/04-stage3-video-abcds-scorecard.png" alt="Stage 3 Video ABCDs Detector Scorecard" width="100%" />

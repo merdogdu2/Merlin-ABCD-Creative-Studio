@@ -90,37 +90,83 @@ def _split_first_5s(text: str) -> str:
 
 
 def _build_scene_plans(req: AuditConceptRequest) -> list[ScenePlan]:
-    """Split script/storyboard into 3 concrete Veo 3.1 scene cards (4–8s each)."""
+    """Split script/storyboard into 3 (12-22s) or 5 (30s) Veo 3.1 scene cards."""
     raw_lines = [ln.strip() for ln in req.script_text.splitlines() if ln.strip()]
-    if len(raw_lines) >= 3:
-        chunks = [raw_lines[0], " ".join(raw_lines[1:-1]), raw_lines[-1]]
-    elif len(raw_lines) == 2:
-        chunks = [raw_lines[0], raw_lines[1], f"Closing hero shot featuring {req.brand_name} and call to action."]
-    else:
-        chunks = [
-            f"Opening hook for {req.campaign_name}: {req.script_text[:180]}",
-            f"Core experience beat showing relatable people enjoying {req.brand_name}.",
-            f"High-energy finale with prominent {req.brand_name} logo and clear Call to Action.",
+    is_30s = req.target_duration_seconds >= 26
+    num_scenes = 5 if is_30s else 3
+
+    if is_30s:
+        durs = [6, 6, 6, 6, 6]
+        titles = [
+            "Opening Hook (0–5s Window)",
+            "Brand World & Setup",
+            "Core Experience & Connection",
+            "Emotional Peak & Momentum",
+            "Climax & Direction CTA",
         ]
-
-    # Allocate durations summing close to target_duration_seconds using Veo-supported 4, 6, 8s lengths
-    if req.target_duration_seconds <= 14:
-        durs = [4, 4, 4]
-    elif req.target_duration_seconds <= 18:
-        durs = [6, 6, 6]
+        abcd_tags = [
+            ["Attention · Hook", "Branding · First 5s"],
+            ["Branding · Palette", "Attention · Framing"],
+            ["Connection · People", "Attention · Supers"],
+            ["Connection · Story", "Branding · Recall"],
+            ["Direction · CTA", "Branding · Lockup"],
+        ]
+        if len(raw_lines) >= 5:
+            chunks = [
+                raw_lines[0],
+                raw_lines[1],
+                raw_lines[2],
+                " ".join(raw_lines[3:-1]),
+                raw_lines[-1],
+            ]
+        elif len(raw_lines) > 1:
+            chunks = list(raw_lines)
+            defaults = [
+                f"Opening hook for {req.campaign_name}: {req.script_text[:160]}",
+                f"Brand world reveal introducing {req.brand_name} signature identity.",
+                f"Relatable people experiencing {req.brand_name} with bright reactions.",
+                f"Escalating excitement and key product/experience proof beat.",
+                f"High-energy finale with prominent {req.brand_name} logo and clear Call to Action.",
+            ]
+            while len(chunks) < 5:
+                chunks.append(defaults[len(chunks)])
+        else:
+            chunks = [
+                f"Opening hook for {req.campaign_name}: {req.script_text[:160]}",
+                f"Brand world reveal introducing {req.brand_name} signature identity.",
+                f"Core experience beat showing relatable people enjoying {req.brand_name}.",
+                f"High-energy emotional payoff showcasing {req.brand_name} highlights.",
+                f"Climax finale with prominent {req.brand_name} logo and clear Call to Action.",
+            ]
     else:
-        durs = [6, 8, 8]
+        if len(raw_lines) >= 3:
+            chunks = [raw_lines[0], " ".join(raw_lines[1:-1]), raw_lines[-1]]
+        elif len(raw_lines) == 2:
+            chunks = [raw_lines[0], raw_lines[1], f"Closing hero shot featuring {req.brand_name} and call to action."]
+        else:
+            chunks = [
+                f"Opening hook for {req.campaign_name}: {req.script_text[:180]}",
+                f"Core experience beat showing relatable people enjoying {req.brand_name}.",
+                f"High-energy finale with prominent {req.brand_name} logo and clear Call to Action.",
+            ]
 
-    titles = ["Opening Hook (0–5s Window)", "Core Experience & Connection", "Climax & Direction CTA"]
-    abcd_tags = [
-        ["Attention · Hook", "Branding · First 5s"],
-        ["Connection · People", "Attention · Supers"],
-        ["Direction · CTA", "Branding · Lockup"],
-    ]
+        if req.target_duration_seconds <= 14:
+            durs = [4, 4, 4]
+        elif req.target_duration_seconds <= 18:
+            durs = [6, 6, 6]
+        else:
+            durs = [6, 8, 8]
+
+        titles = ["Opening Hook (0–5s Window)", "Core Experience & Connection", "Climax & Direction CTA"]
+        abcd_tags = [
+            ["Attention · Hook", "Branding · First 5s"],
+            ["Connection · People", "Attention · Supers"],
+            ["Direction · CTA", "Branding · Lockup"],
+        ]
 
     scenes: list[ScenePlan] = []
     t_cursor = 0
-    for idx in range(3):
+    for idx in range(num_scenes):
         dur = durs[idx]
         t_start, t_end = t_cursor, t_cursor + dur
         t_cursor = t_end
@@ -135,7 +181,7 @@ def _build_scene_plans(req: AuditConceptRequest) -> list[ScenePlan]:
         if "no voiceover" in chunk_clean.lower():
             audio_dir = "Ambient orchestral swell, no voiceover."
         elif "'" in chunk_clean or '"' in chunk_clean:
-            audio_dir = f"Energetic SFX + dialogue/voiceover matching scene beat."
+            audio_dir = "Energetic SFX + dialogue/voiceover matching scene beat."
         else:
             audio_dir = f"Upbeat sound design + crisp voiceover supporting {titles[idx].lower()}."
 
@@ -437,21 +483,42 @@ def demo_audit_concept(req: AuditConceptRequest, project_id: str) -> AuditConcep
     if not top_fixes:
         top_fixes = ["All core ABCD criteria look strong — proceed to Veo 3.1 animatic generation to validate real pacing & audio."]
 
-    improved_script = (
-        f"[00:00-00:06] Dynamic close-up burst straight into the action at {req.brand_name} — bright high-contrast daylight, "
-        f"prominent {req.brand_name} entrance logo visible at 00:02. Energetic SFX + upbeat voiceover: "
-        f"'Welcome to {req.brand_name} — the adventure you have been waiting for!' Super: '{req.brand_name.upper()} · OPENING 2027'.\n"
-        f"[00:06-00:12] Tight close-ups of delighted families and friends smiling and cheering inside {req.brand_name}'s signature world. "
-        f"Conversational voiceover: 'Step inside, soar higher, and make unforgettable memories together.' Super: 'BUILT FOR BIG ADVENTURES'.\n"
-        f"[00:12-00:18] High-energy climax plunging into the hero finale with {req.brand_name} logo lockup. "
-        f"Voiceover: 'Pre-register now for early access tickets!' CTA: 'PRE-REGISTER NOW · EARLY ACCESS'."
-    )
-
-    improved_storyboard_notes = (
-        f"Frame 1: Bright, high-contrast tight close-up action opening with {req.brand_name} logo & brand palette visible inside 00:00–00:03.\n"
-        f"Frame 2: Tight expressive close-ups of smiling families/characters inside {req.brand_name}'s signature color world & sonic identity.\n"
-        f"Frame 3: High-energy climax + prominent {req.brand_name} lockup and bold centered CTA super ('PRE-REGISTER NOW · EARLY ACCESS')."
-    )
+    if req.target_duration_seconds >= 26:
+        improved_script = (
+            f"[00:00-00:06] Dynamic close-up burst straight into the action at {req.brand_name} — bright high-contrast daylight, "
+            f"prominent {req.brand_name} entrance logo visible at 00:02. Energetic SFX + upbeat voiceover: "
+            f"'Welcome to {req.brand_name} — the adventure you have been waiting for!' Super: '{req.brand_name.upper()} · NEW'.\n"
+            f"[00:06-00:12] Tight close-ups of our hero character and delighted families smiling inside {req.brand_name}'s signature color world. "
+            f"Voiceover: 'Every corner is packed with pure wonder.' Super: 'STEP INSIDE THE MAGIC'.\n"
+            f"[00:12-00:18] Fast-paced heartbeat montage of rides, laughter, and iconic {req.brand_name} landmarks with signature sonic sting. "
+            f"Voiceover: 'Built for big thrills and unforgettable memories together.'\n"
+            f"[00:18-00:24] Emotional hero payoff close-up of kids and parents cheering as the flagship experience launches. "
+            f"Super: 'UNFORGETTABLE MOMENTS'.\n"
+            f"[00:24-00:30] High-energy climax lockup featuring {req.brand_name} logo. "
+            f"Voiceover: 'Book now and plan your visit today!' CTA: 'BOOK NOW · {req.brand_name.upper()}'."
+        )
+        improved_storyboard_notes = (
+            f"Frame 1 (0–6s): Bright, high-contrast tight close-up action opening with {req.brand_name} logo & palette inside 00:00–00:03.\n"
+            f"Frame 2 (6–12s): Consistent hero character & brand world showcase in daylight.\n"
+            f"Frame 3 (12–18s): Tight expressive close-ups of smiling families reacting with awe.\n"
+            f"Frame 4 (18–24s): Fast kinetic montage building to emotional peak.\n"
+            f"Frame 5 (24–30s): Prominent {req.brand_name} lockup + bold centered CTA super ('BOOK NOW')."
+        )
+    else:
+        improved_script = (
+            f"[00:00-00:06] Dynamic close-up burst straight into the action at {req.brand_name} — bright high-contrast daylight, "
+            f"prominent {req.brand_name} entrance logo visible at 00:02. Energetic SFX + upbeat voiceover: "
+            f"'Welcome to {req.brand_name} — the adventure you have been waiting for!' Super: '{req.brand_name.upper()} · OPENING 2027'.\n"
+            f"[00:06-00:12] Tight close-ups of delighted families and friends smiling and cheering inside {req.brand_name}'s signature world. "
+            f"Conversational voiceover: 'Step inside, soar higher, and make unforgettable memories together.' Super: 'BUILT FOR BIG ADVENTURES'.\n"
+            f"[00:12-00:18] High-energy climax plunging into the hero finale with {req.brand_name} logo lockup. "
+            f"Voiceover: 'Pre-register now for early access tickets!' CTA: 'PRE-REGISTER NOW · EARLY ACCESS'."
+        )
+        improved_storyboard_notes = (
+            f"Frame 1: Bright, high-contrast tight close-up action opening with {req.brand_name} logo & brand palette visible inside 00:00–00:03.\n"
+            f"Frame 2: Tight expressive close-ups of smiling families/characters inside {req.brand_name}'s signature color world & sonic identity.\n"
+            f"Frame 3: High-energy climax + prominent {req.brand_name} lockup and bold centered CTA super ('PRE-REGISTER NOW · EARLY ACCESS')."
+        )
 
     total_secs = sum(s.duration_seconds for s in scenes)
     cost = estimate_veo_cost(req.veo_model, total_secs, resolution="720p")
