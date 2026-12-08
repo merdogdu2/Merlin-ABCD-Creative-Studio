@@ -160,6 +160,98 @@ function renderPresetCards() {
   }
 }
 
+const SESSION_KEY = "abcd_studio_session_v1";
+
+function persistSession() {
+  try {
+    sessionStorage.setItem(
+      SESSION_KEY,
+      JSON.stringify({
+        projectId: state.projectId,
+        stitchedUrl: state.stitchedUrl,
+        stitchedDuration: state.stitchedDuration,
+        stitchedGcsUri: state.stitchedGcsUri,
+        preAudit: state.preAudit,
+        scenes: state.scenes,
+        videoAssessment: state.videoAssessment,
+        iterations: state.iterations,
+      })
+    );
+  } catch (_) {}
+}
+
+function restoreSession() {
+  try {
+    const raw = sessionStorage.getItem(SESSION_KEY);
+    if (!raw) return;
+    const saved = JSON.parse(raw);
+    if (saved.projectId) state.projectId = saved.projectId;
+    if (saved.preAudit) {
+      state.preAudit = saved.preAudit;
+      $("#nav-stage-1").classList.add("done");
+      const b1 = $("#rail-badge-1");
+      b1.textContent = `${saved.preAudit.overall_score}`;
+      b1.classList.remove("hidden");
+      renderPreAudit();
+    }
+    if (Array.isArray(saved.scenes) && saved.scenes.length) {
+      state.scenes = saved.scenes;
+      renderScenes();
+    }
+    if (saved.stitchedUrl || saved.stitchedGcsUri) {
+      state.stitchedUrl = saved.stitchedUrl || (saved.stitchedGcsUri ? `/api/gcs-media?uri=${encodeURIComponent(saved.stitchedGcsUri)}` : null);
+      state.stitchedGcsUri = saved.stitchedGcsUri || null;
+      state.stitchedDuration = saved.stitchedDuration || 18;
+      $("#nav-stage-2").classList.add("done");
+      $("#stitched-theater").classList.remove("hidden");
+      const playSrc = state.stitchedGcsUri ? `/api/gcs-media?uri=${encodeURIComponent(state.stitchedGcsUri)}` : state.stitchedUrl;
+      $("#stitched-video-player").src = playSrc;
+      $("#assess-video-player").src = playSrc;
+    }
+    if (saved.videoAssessment) {
+      state.videoAssessment = saved.videoAssessment;
+      state.iterations = saved.iterations || [];
+      $("#nav-stage-3").classList.add("done");
+      const b3 = $("#rail-badge-3");
+      b3.textContent = `${saved.videoAssessment.overall_score}`;
+      b3.classList.remove("hidden");
+      renderVideoScorecard();
+    }
+  } catch (_) {}
+}
+
+async function loadGcsAnimatics() {
+  try {
+    const resp = await api("/api/gcs-animatics");
+    const items = resp.animatics || [];
+    const wrap = $("#gcs-animatics-wrap");
+    const sel = $("#select-gcs-animatic");
+    if (!wrap || !sel) return;
+    if (!items.length) {
+      wrap.classList.add("hidden");
+      return;
+    }
+    wrap.classList.remove("hidden");
+    sel.innerHTML =
+      `<option value="">Select saved GCS animatic (${items.length} available)…</option>` +
+      items
+        .map(
+          (it) =>
+            `<option value="${escapeHtml(it.gcs_uri)}" data-pid="${escapeHtml(it.project_id)}" data-url="${escapeHtml(it.playback_url)}">${escapeHtml(it.project_id)} (${it.size_mb} MB)</option>`
+        )
+        .join("");
+
+    // If no animatic is currently loaded in Stage 3, pre-populate the most recent GCS animatic automatically!
+    if (!state.stitchedUrl && !state.stitchedGcsUri && items[0]) {
+      state.projectId = state.projectId || items[0].project_id;
+      state.stitchedGcsUri = items[0].gcs_uri;
+      state.stitchedUrl = items[0].playback_url;
+      $("#assess-video-player").src = items[0].playback_url;
+      sel.value = items[0].gcs_uri;
+    }
+  } catch (_) {}
+}
+
 async function loadInitialState() {
   const [cfg, presetResp] = await Promise.all([api("/api/config"), api("/api/presets")]);
   state.config = cfg;
@@ -171,6 +263,8 @@ async function loadInitialState() {
   }
 
   syncSettingsForm();
+  restoreSession();
+  await loadGcsAnimatics();
   refreshGovernanceBar();
 }
 
@@ -287,6 +381,7 @@ async function runConceptAudit() {
 
     renderPreAudit();
     renderScenes();
+    persistSession();
     refreshGovernanceBar();
     toast(`Pre-production audit complete: ${data.overall_score}/100`);
   } catch (err) {
@@ -653,6 +748,7 @@ async function stitchAnimatic() {
     $("#stitched-duration-label").textContent = `00:${String(Math.round(resp.total_duration_seconds)).padStart(2, "0")}`;
     $("#stitched-gcs-uri").textContent = resp.gcs_uri ? `GCS URI: ${resp.gcs_uri}` : `Preview URL: ${resp.stitched_video_url.split("?")[0]}`;
     $("#btn-download-animatic").href = resp.stitched_video_url;
+    persistSession();
 
     toast(`Stitched ${resp.scene_count} scenes (${resp.total_duration_seconds}s animatic ready)`);
     $("#stitched-theater").scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -666,14 +762,15 @@ async function stitchAnimatic() {
 
 /* ==================== STAGE 3: VIDEO ABCDs DETECTOR & LOOP ==================== */
 async function runVideoAssessment(videoUrlOverride = null) {
-  const targetUrl = videoUrlOverride || state.stitchedUrl;
-  if (!targetUrl) {
-    toast("Stitch an animatic in Stage 2 or upload an MP4 first.", true);
+  const playerSrc = $("#assess-video-player")?.getAttribute("src") || "";
+  const targetUrl = videoUrlOverride || state.stitchedUrl || playerSrc;
+  if (!targetUrl && !state.stitchedGcsUri) {
+    toast("Stitch an animatic in Stage 2, pick a saved GCS animatic, or upload an MP4 first.", true);
     return;
   }
 
   goToStage(3);
-  $("#assess-video-player").src = targetUrl;
+  if (targetUrl) $("#assess-video-player").src = targetUrl;
 
   const btn = $("#btn-reassess-video");
   btn.disabled = true;
@@ -714,6 +811,7 @@ async function runVideoAssessment(videoUrlOverride = null) {
     b3.textContent = `${resp.overall_score}`;
     b3.classList.remove("hidden");
     renderVideoScorecard();
+    persistSession();
     toast(`Video ABCDs Detector complete: ${resp.overall_score}/100`);
   } catch (err) {
     if (!state.videoAssessment) {
@@ -837,6 +935,18 @@ function bindEvents() {
   $("#btn-run-video-assess").addEventListener("click", () => runVideoAssessment());
   $("#btn-reassess-video").addEventListener("click", () => runVideoAssessment());
   $("#btn-back-stage-2").addEventListener("click", () => goToStage(2));
+
+  $("#select-gcs-animatic")?.addEventListener("change", (e) => {
+    const opt = e.target.selectedOptions?.[0];
+    const gcsUri = e.target.value;
+    if (!gcsUri || !opt) return;
+    state.projectId = opt.dataset.pid || state.projectId;
+    state.stitchedGcsUri = gcsUri;
+    state.stitchedUrl = opt.dataset.url;
+    $("#assess-video-player").src = opt.dataset.url;
+    persistSession();
+    toast(`Loaded ${state.projectId} from GCS — click Re-run detector to score.`);
+  });
 
   $("#input-standalone-video").addEventListener("change", async (e) => {
     const file = e.target.files?.[0];

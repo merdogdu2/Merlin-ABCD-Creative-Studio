@@ -399,6 +399,13 @@
             <button type="button" class="btn btn-primary btn-sm" id="btn-reassess-video">Re-run detector</button>
           </div>
 
+          <div class="m3-field hidden" id="gcs-animatics-wrap" style="margin-top:12px;">
+            <label for="select-gcs-animatic">Or load a saved Vertex AI animatic from GCS</label>
+            <select id="select-gcs-animatic">
+              <option value="">Select saved GCS animatic…</option>
+            </select>
+          </div>
+
           <div class="iteration-history hidden" id="iteration-history">
             <h4>Iteration progress</h4>
             <div class="iteration-pills" id="iteration-pills"></div>
@@ -506,6 +513,6 @@
 
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
-  <script type="module" src="/static/app.js?v=4"></script>
+  <script type="module" src="/static/app.js?v=5"></script>
 </body>
 </html>

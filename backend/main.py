@@ -19,9 +19,9 @@ from typing import Any
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from backend.config import BASE_DIR, MEDIA_DIR, estimate_veo_cost, runtime_config
@@ -137,6 +137,59 @@ def get_project(project_id: str) -> dict[str, Any]:
     if not snap:
         raise HTTPException(status_code=404, detail="Project not found.")
     return snap
+
+
+@app.get("/api/gcs-animatics")
+def list_gcs_animatics() -> dict[str, Any]:
+    """List recently stitched Veo animatics saved in the configured GCS bucket."""
+    bucket_name = runtime_config.gcs_bucket.strip().removeprefix("gs://").strip("/")
+    if not bucket_name or runtime_config.mode != "vertex":
+        return {"animatics": []}
+    try:
+        from google.cloud import storage
+
+        client = storage.Client(project=runtime_config.gcp_project_id or None)
+        blobs = client.list_blobs(bucket_name, prefix="abcd-creative-studio/")
+        items = []
+        for b in blobs:
+            if b.name.endswith("stitched_animatic.mp4"):
+                parts = b.name.split("/")
+                pid = parts[1] if len(parts) >= 3 else "project"
+                gcs_uri = f"gs://{bucket_name}/{b.name}"
+                items.append({
+                    "project_id": pid,
+                    "gcs_uri": gcs_uri,
+                    "playback_url": f"/api/gcs-media?uri={gcs_uri}",
+                    "updated": b.updated.isoformat() if b.updated else "",
+                    "size_mb": round((b.size or 0) / (1024 * 1024), 1),
+                })
+        items.sort(key=lambda x: x["updated"], reverse=True)
+        return {"animatics": items[:15]}
+    except Exception as exc:
+        logger.warning("Could not list GCS animatics: %s", exc)
+        return {"animatics": []}
+
+
+@app.get("/api/gcs-media")
+def stream_gcs_media(uri: str = Query(...)) -> Response:
+    """Proxy-stream a stitched MP4 from the configured GCS bucket for browser playback."""
+    bucket_name = runtime_config.gcs_bucket.strip().removeprefix("gs://").strip("/")
+    expected_prefix = f"gs://{bucket_name}/abcd-creative-studio/"
+    if not bucket_name or not uri.startswith(expected_prefix) or not uri.endswith(".mp4"):
+        raise HTTPException(status_code=400, detail="Invalid GCS media URI.")
+    try:
+        from google.cloud import storage
+
+        blob_name = uri[len(f"gs://{bucket_name}/"):]
+        client = storage.Client(project=runtime_config.gcp_project_id or None)
+        blob = client.bucket(bucket_name).blob(blob_name)
+        if not blob.exists():
+            raise HTTPException(status_code=404, detail="GCS video not found.")
+        return Response(content=blob.download_as_bytes(), media_type="video/mp4")
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to stream GCS video: {exc}") from exc
 
 
 @app.post("/api/upload")
