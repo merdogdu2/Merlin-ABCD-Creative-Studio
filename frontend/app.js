@@ -761,7 +761,7 @@ async function stitchAnimatic() {
 }
 
 /* ==================== STAGE 3: VIDEO ABCDs DETECTOR & LOOP ==================== */
-async function runVideoAssessment(videoUrlOverride = null) {
+async function runVideoAssessment(videoUrlOverride = null, gcsUriOverride = undefined) {
   const playerSrc = $("#assess-video-player")?.getAttribute("src") || "";
   const targetUrl = videoUrlOverride || state.stitchedUrl || playerSrc;
   if (!targetUrl && !state.stitchedGcsUri) {
@@ -778,7 +778,6 @@ async function runVideoAssessment(videoUrlOverride = null) {
 
   // Show immediate inline progress feedback inside the scorecard panel
   const emptyCard = $("#video-score-empty");
-  const prevEmptyHtml = emptyCard.innerHTML;
   if (!state.videoAssessment) {
     emptyCard.innerHTML = `
       <span class="yt-badge">Multimodal Video Assessment Running</span>
@@ -788,6 +787,7 @@ async function runVideoAssessment(videoUrlOverride = null) {
 
   try {
     const nextIter = state.iterations.length + 1;
+    const effectiveGcs = gcsUriOverride !== undefined ? gcsUriOverride : state.stitchedGcsUri;
     const resp = await api("/api/assess-video", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -798,7 +798,7 @@ async function runVideoAssessment(videoUrlOverride = null) {
         objective: $("#input-objective").value,
         aspect_ratio: $("#input-aspect").value,
         video_url: targetUrl,
-        gcs_uri: videoUrlOverride ? null : state.stitchedGcsUri,
+        gcs_uri: effectiveGcs,
         scenes: state.scenes,
         iteration: nextIter,
       }),
@@ -864,12 +864,138 @@ function renderVideoScorecard() {
       .map((it) => `<span class="iter-pill">Iter #${it.iteration}: <strong>${it.score}/100</strong></span>`)
       .join("");
   }
+
+  // Update 1-click remediation banner text with exact issue count
+  const issueCount = (data.features || []).filter((f) => f.status !== "PASS").length;
+  const rTitle = $("#remediate-title");
+  if (rTitle) {
+    rTitle.textContent = issueCount
+      ? `Apply all ${issueCount} recommended ABCD fixes & regenerate video`
+      : "Polish & regenerate video with ABCD recommendations";
+  }
+}
+
+function setRemediateStep(activeStep, statusText) {
+  const prog = $("#remediate-progress");
+  prog.classList.remove("hidden");
+  for (let i = 1; i <= 4; i++) {
+    const el = $(`#rstep-${i}`);
+    if (!el) continue;
+    el.classList.remove("active", "done");
+    if (i < activeStep) el.classList.add("done");
+    else if (i === activeStep) el.classList.add("active");
+  }
+  $("#remediate-status-text").textContent = statusText;
+}
+
+async function applyAllFixesAndRegenerate(autoGenerate = true) {
+  if (!state.videoAssessment) {
+    toast("Run the Video ABCDs Detector first.", true);
+    return;
+  }
+  const playerSrc = $("#assess-video-player")?.getAttribute("src") || "";
+  const targetUrl = state.stitchedUrl || playerSrc;
+  if (!targetUrl && !state.stitchedGcsUri) {
+    toast("Upload or stitch a video first.", true);
+    return;
+  }
+
+  const btnMain = $("#btn-apply-all-regenerate");
+  const btnPlan = $("#btn-plan-only-stage2");
+  btnMain.disabled = true;
+  btnPlan.disabled = true;
+
+  try {
+    // Step 1: Ask Gemini to watch the video + all FAIL/PARTIAL findings and plan 3 upgraded Veo 3.1 scenes
+    setRemediateStep(1, "Gemini is analyzing the video and building 3 ABCD-optimized Veo 3.1 scenes…");
+    const planResp = await api("/api/plan-remediated-scenes", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        project_id: state.projectId || state.videoAssessment.project_id,
+        campaign_name: $("#input-campaign").value.trim() || "Campaign",
+        brand_name: $("#input-brand").value.trim() || "Brand",
+        objective: $("#input-objective").value,
+        aspect_ratio: $("#input-aspect").value,
+        video_url: targetUrl,
+        gcs_uri: state.stitchedGcsUri,
+        existing_scenes: state.scenes,
+        features: state.videoAssessment.features,
+        veo_model: $("#select-veo-model").value,
+      }),
+    });
+
+    state.projectId = planResp.project_id;
+    state.scenes = planResp.scenes.map((s) => ({ ...s }));
+    $("#input-aspect").value = planResp.aspect_ratio;
+    renderScenes();
+    refreshGovernanceBar();
+    persistSession();
+
+    if (!autoGenerate) {
+      $("#remediate-progress").classList.add("hidden");
+      goToStage(2);
+      toast(`Prepared ${state.scenes.length} fixed scenes (${planResp.aspect_ratio}). Review prompts and click Generate all scenes!`);
+      return;
+    }
+
+    // Step 2: Generate all 3 upgraded scenes in parallel via Veo 3.1 (or Demo FFmpeg)
+    const modeLabel = state.config?.mode === "vertex" ? "Veo 3.1 on Vertex AI (typically 60–90s)" : "Demo FFmpeg animatics";
+    setRemediateStep(2, `Generating ${state.scenes.length} upgraded scenes in parallel via ${modeLabel}…`);
+    await Promise.all(state.scenes.map((_, idx) => generateSingleScene(idx)));
+
+    const failedScene = state.scenes.find((s) => !s.generated_video_url);
+    if (failedScene) {
+      throw new Error(failedScene.generation_error || `Scene ${failedScene.scene_number} failed to generate.`);
+    }
+
+    // Step 3: Stitch all 3 regenerated scenes + burn broadcast Supers & CTA overlays
+    setRemediateStep(3, "Stitching regenerated clips with FFmpeg and burning safe-zone Supers & CTA overlays…");
+    const stitchResp = await api("/api/stitch-animatic", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        project_id: state.projectId,
+        campaign_name: $("#input-campaign").value.trim() || "Remediated Animatic",
+        aspect_ratio: planResp.aspect_ratio,
+        burn_supers: true,
+        scenes: state.scenes,
+      }),
+    });
+
+    state.stitchedUrl = stitchResp.stitched_video_url;
+    state.stitchedDuration = stitchResp.total_duration_seconds;
+    state.stitchedGcsUri = stitchResp.gcs_uri;
+
+    $("#nav-stage-2").classList.add("done");
+    $("#stitched-theater").classList.remove("hidden");
+    $("#stitched-video-player").src = stitchResp.stitched_video_url;
+    $("#assess-video-player").src = stitchResp.stitched_video_url;
+    $("#btn-download-animatic").href = stitchResp.stitched_video_url;
+    persistSession();
+
+    // Step 4: Automatically re-score the newly regenerated video!
+    setRemediateStep(4, "Running YouTube ABCDs Detector on your newly regenerated video…");
+    await runVideoAssessment(stitchResp.stitched_video_url);
+    for (let i = 1; i <= 4; i++) {
+      $(`#rstep-${i}`)?.classList.remove("active");
+      $(`#rstep-${i}`)?.classList.add("done");
+    }
+    $("#remediate-status-text").textContent = `Done! Regenerated video scored ${state.videoAssessment.overall_score}/100 (Iter #${state.videoAssessment.iteration}).`;
+  } catch (err) {
+    $("#remediate-status-text").textContent = `Error: ${err.message}`;
+    toast(err.message, true);
+  } finally {
+    btnMain.disabled = false;
+    btnPlan.disabled = false;
+  }
 }
 
 function applyScenePatch(sceneNumber, promptPatch, superPatch) {
   const scene = state.scenes.find((s) => s.scene_number === sceneNumber);
   if (!scene) {
-    toast("No scene cards found to patch — run Stage 1 first.", true);
+    toast("Generating editable scene cards from your uploaded video first…");
+    applyAllFixesAndRegenerate(false);
     return;
   }
   if (promptPatch && !scene.veo_prompt.includes(promptPatch)) {
@@ -934,6 +1060,8 @@ function bindEvents() {
   $("#btn-stitch-animatic").addEventListener("click", stitchAnimatic);
   $("#btn-run-video-assess").addEventListener("click", () => runVideoAssessment());
   $("#btn-reassess-video").addEventListener("click", () => runVideoAssessment());
+  $("#btn-apply-all-regenerate").addEventListener("click", () => applyAllFixesAndRegenerate(true));
+  $("#btn-plan-only-stage2").addEventListener("click", () => applyAllFixesAndRegenerate(false));
   $("#btn-back-stage-2").addEventListener("click", () => goToStage(2));
 
   $("#select-gcs-animatic")?.addEventListener("change", (e) => {
@@ -958,8 +1086,9 @@ function bindEvents() {
       const resp = await api("/api/upload", { method: "POST", body: fd });
       state.projectId = resp.project_id;
       state.stitchedUrl = resp.url;
+      state.stitchedGcsUri = null;
       toast(`Uploaded ${file.name} — running ABCDs Detector…`);
-      await runVideoAssessment(resp.url);
+      await runVideoAssessment(resp.url, null);
     } catch (err) {
       toast(err.message, true);
     } finally {

@@ -23,6 +23,8 @@ from backend.schemas import (
     AssessVideoResponse,
     AuditConceptRequest,
     AuditConceptResponse,
+    PlanRemediatedScenesRequest,
+    PlanRemediatedScenesResponse,
     ScenePlan,
 )
 from backend.storage import resolve_media_url_to_path, upload_to_gcs_if_configured
@@ -450,4 +452,129 @@ Return ONLY valid JSON (no markdown fences):
         production_readiness_note=str(payload.get("production_readiness_note") or "Review flagged criteria below before finalizing production."),
         features=feature_objs,
         previous_score=previous_score,
+    )
+
+
+def vertex_plan_remediated_scenes(
+    req: PlanRemediatedScenesRequest,
+    video_path: Optional[Path],
+    detected_aspect: str,
+    gcs_uri: Optional[str] = None,
+) -> PlanRemediatedScenesResponse:
+    """Watch the uploaded/stitched video + all ABCD recommendations and produce 3 upgraded Veo 3.1 scenes."""
+    client = _get_vertex_client()
+
+    issues = [f for f in req.features if f.status != "PASS"]
+    issues_txt = "\n".join(
+        f"- [{f.pillar} · {f.status}] {f.name} ({f.timestamp or 'overall'}): {f.evidence} -> FIX: {f.recommendation}"
+        for f in issues
+    ) or "- Enhance pacing, early 0-5s branding, voiceover, supers, and clear closing CTA."
+
+    existing_txt = "\n".join(
+        f"Scene {s.scene_number} ({s.time_range}): {s.veo_prompt} | Audio: {s.audio_direction} | Super: {s.on_screen_super}"
+        for s in req.existing_scenes
+    )
+
+    prompt = f"""You are a Google YouTube Creative Director & Veo 3.1 prompt engineer.
+Watch the attached video carefully and re-imagine it into 3 cohesive 6-second Veo 3.1 scenes (total 18s, aspect ratio {detected_aspect}) that preserve the original video's characters, visual world, brand identity, and story WHILE FIXING EVERY SINGLE ABCD RECOMMENDATION BELOW.
+
+CAMPAIGN / BRAND CONTEXT:
+- Campaign: {req.campaign_name}
+- Brand (infer the actual brand shown in the video if different from placeholder): {req.brand_name}
+- Objective: {req.objective}
+- Aspect Ratio: {detected_aspect}
+
+ABCD RECOMMENDATIONS TO APPLY (MUST FIX ALL OF THESE):
+{issues_txt}
+
+EXISTING SCENE PROMPTS (if any):
+{existing_txt or 'None — this was an uploaded standalone MP4 video; faithfully recreate and upgrade its visual world & story.'}
+
+CRITICAL VEO 3.1 + ABCD RULES:
+1. Scene 1 (00:00–00:06) MUST open IMMEDIATELY at 00:00 on bright, high-contrast kinetic action (NO dark/slow fade-in!), show the brand/product/hero clearly inside 00:00–00:03, AND include an upbeat spoken voiceover mentioning the brand name right in the opening seconds (use `Voiceover says: ...` without quotation marks around speech).
+2. Scene 2 (00:06–00:12) MUST highlight relatable human emotion / character joy in tight framing with conversational voiceover and matching on-screen super.
+3. Scene 3 (00:12–00:18) MUST deliver a bright climax + brand lockup + explicit spoken Call-to-Action voiceover AND a punchy 3–5 word CTA in `on_screen_super` (which our stitcher will burn crisply onto the final video).
+4. EVERY scene MUST have a concise, punchy `on_screen_super` (3–5 words, uppercase) that syncs with the spoken voiceover.
+
+Return ONLY valid JSON (no markdown fences):
+{{
+  "applied_fixes_summary": ["Short bullet 1 of fix applied", "Short bullet 2", "Short bullet 3"],
+  "scenes": [
+    {{
+      "scene_number": 1,
+      "title": "Opening Hook (0–5s Window)",
+      "time_range": "00:00–00:06",
+      "duration_seconds": 6,
+      "visual_description": "Concise human summary of the upgraded shot",
+      "veo_prompt": "Rich cinematic Veo 3.1 prompt in {detected_aspect} (bright lighting, immediate action, brand visible, no quotation marks around spoken lines)",
+      "audio_direction": "Voiceover says: ... plus energetic SFX and music",
+      "on_screen_super": "CONCISE 3-5 WORD SUPER",
+      "abcd_focus": ["Attention · 0-5s Hook", "Branding · See & Say"]
+    }}
+  ]
+}}
+"""
+
+    effective_gcs_uri = gcs_uri or req.gcs_uri
+    if not effective_gcs_uri and video_path and runtime_config.gcs_bucket.strip():
+        try:
+            effective_gcs_uri = upload_to_gcs_if_configured(
+                video_path,
+                f"abcd-creative-studio/{req.project_id}/source_{video_path.name}",
+            )
+        except Exception as exc:
+            logger.warning("GCS upload fallback for remediation planning: %s", exc)
+
+    if effective_gcs_uri and effective_gcs_uri.startswith("gs://"):
+        video_part = types.Part.from_uri(file_uri=effective_gcs_uri, mime_type="video/mp4")
+    elif video_path and video_path.exists():
+        video_part = types.Part.from_bytes(data=video_path.read_bytes(), mime_type="video/mp4")
+    else:
+        raise ValueError("Source video not found to plan remediated scenes.")
+
+    response = client.models.generate_content(
+        model=runtime_config.gemini_model,
+        contents=[video_part, prompt],
+        config=types.GenerateContentConfig(
+            temperature=0.3,
+            max_output_tokens=8192,
+            response_mime_type="application/json",
+        ),
+    )
+    payload = _extract_json_payload(response.text or "{}")
+
+    raw_scenes = payload.get("scenes", [])
+    scenes: list[ScenePlan] = []
+    for idx, rs in enumerate(raw_scenes[:4]):
+        dur = int(rs.get("duration_seconds", 6))
+        if dur not in (4, 6, 8):
+            dur = 6
+        scenes.append(
+            ScenePlan(
+                scene_number=idx + 1,
+                title=str(rs.get("title") or f"Upgraded Scene {idx + 1}"),
+                time_range=str(rs.get("time_range") or f"00:{idx*dur:02d}–00:{(idx+1)*dur:02d}"),
+                duration_seconds=dur,
+                visual_description=str(rs.get("visual_description") or ""),
+                veo_prompt=str(rs.get("veo_prompt") or ""),
+                audio_direction=str(rs.get("audio_direction") or ""),
+                on_screen_super=str(rs.get("on_screen_super") or ""),
+                abcd_focus=list(rs.get("abcd_focus") or ["ABCD Remediated"]),
+            )
+        )
+
+    if not scenes:
+        raise ValueError("Gemini did not return any remediated scenes.")
+
+    total_secs = sum(s.duration_seconds for s in scenes)
+    cost = estimate_veo_cost(req.veo_model, total_secs, resolution="720p")
+
+    return PlanRemediatedScenesResponse(
+        project_id=req.project_id,
+        mode_used="vertex",
+        model_used=runtime_config.gemini_model,
+        aspect_ratio=detected_aspect,  # type: ignore[arg-type]
+        applied_fixes_summary=[str(x) for x in payload.get("applied_fixes_summary", [])][:6],
+        scenes=scenes,
+        estimated_veo_cost_usd=cost,
     )

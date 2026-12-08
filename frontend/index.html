@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Roboto:wght@400;500;700&family=Roboto+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=4" />
+  <link rel="stylesheet" href="/static/styles.css?v=6" />
 </head>
 <body>
   <!-- Signature 4-color Google hairline -->
@@ -444,6 +444,32 @@
 
             <div class="pillar-grid" id="video-pillar-bars"></div>
 
+            <!-- 1-Click Apply All Fixes & Regenerate Video Banner -->
+            <div class="remediate-banner" id="remediate-banner">
+              <div class="remediate-head">
+                <div>
+                  <h4 id="remediate-title">Apply all ABCD recommendations &amp; regenerate video</h4>
+                  <p class="muted" id="remediate-sub">Re-architects the video into 3 ABCD-optimized scenes with Gemini, regenerates on Veo 3.1 with voiceover, burns broadcast Supers &amp; CTA, and automatically re-scores.</p>
+                </div>
+                <div class="remediate-actions">
+                  <button type="button" class="btn btn-primary" id="btn-apply-all-regenerate">
+                    <svg class="ic" viewBox="0 0 24 24"><path fill="currentColor" d="M7.5 5.6L10 7 8.6 4.5 10 2 7.5 3.4 5 2l1.4 2.5L5 7zm12 9.8L17 14l1.4 2.5L17 19l2.5-1.4L22 19l-1.4-2.5L22 14zM22 2l-2.5 1.4L17 2l1.4 2.5L17 7l2.5-1.4L22 7l-1.4-2.5zm-7.63 5.29a.996.996 0 00-1.41 0L1.29 18.96a.996.996 0 000 1.41l2.34 2.34c.39.39 1.02.39 1.41 0L16.7 11.05a.996.996 0 000-1.41l-2.33-2.35z"/></svg>
+                    <span>Apply all fixes &amp; regenerate video</span>
+                  </button>
+                  <button type="button" class="btn btn-outlined btn-sm" id="btn-plan-only-stage2">Review fixed prompts in Stage 2</button>
+                </div>
+              </div>
+              <div class="remediate-progress hidden" id="remediate-progress">
+                <div class="prog-steps">
+                  <span class="prog-step" id="rstep-1">1. Planning fixes</span>
+                  <span class="prog-step" id="rstep-2">2. Generating Veo 3.1 scenes</span>
+                  <span class="prog-step" id="rstep-3">3. Stitching + Supers/CTA</span>
+                  <span class="prog-step" id="rstep-4">4. Re-scoring video</span>
+                </div>
+                <p class="mono-meta" id="remediate-status-text"></p>
+              </div>
+            </div>
+
             <div class="feature-header-row">
               <h4>Timestamped ABCDs matrix</h4>
               <div class="filter-chips" id="video-filter-tabs">
@@ -513,6 +539,6 @@
 
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
-  <script type="module" src="/static/app.js?v=5"></script>
+  <script type="module" src="/static/app.js?v=6"></script>
 </body>
 </html>

@@ -129,6 +129,29 @@ class AssessVideoResponse(BaseModel):
     previous_score: Optional[int] = None
 
 
+class PlanRemediatedScenesRequest(BaseModel):
+    project_id: str
+    campaign_name: str = "Campaign"
+    brand_name: str = "Brand"
+    objective: Literal["Awareness", "Consideration", "Action"] = "Awareness"
+    aspect_ratio: Literal["16:9", "9:16"] = "16:9"
+    video_url: str
+    gcs_uri: Optional[str] = None
+    existing_scenes: list[ScenePlan] = Field(default_factory=list)
+    features: list[ABCDFeatureResult] = Field(default_factory=list)
+    veo_model: str = "veo-3.1-fast-generate-001"
+
+
+class PlanRemediatedScenesResponse(BaseModel):
+    project_id: str
+    mode_used: Literal["demo", "vertex"]
+    model_used: str
+    aspect_ratio: Literal["16:9", "9:16"]
+    applied_fixes_summary: list[str]
+    scenes: list[ScenePlan]
+    estimated_veo_cost_usd: float
+
+
 class ConfigUpdateRequest(BaseModel):
     mode: Optional[Literal["demo", "vertex"]] = None
     gcp_project_id: Optional[str] = None

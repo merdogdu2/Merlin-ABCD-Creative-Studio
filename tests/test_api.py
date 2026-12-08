@@ -141,3 +141,38 @@ def test_full_three_stage_closed_loop():
     assert res2["overall_score"] > score1 + 20
     assert res2["previous_score"] == score1
     assert res2["verdict"] == "READY_FOR_PRODUCTION"
+
+    # 4. Verify 1-click Plan Remediated Scenes + Super/CTA burn-in stitch
+    plan = client.post(
+        "/api/plan-remediated-scenes",
+        json={
+            "project_id": project_id,
+            "campaign_name": "Aurora Park — SkyRealm 2027",
+            "brand_name": "Aurora Park",
+            "objective": "Awareness",
+            "aspect_ratio": "16:9",
+            "video_url": stitched["stitched_video_url"],
+            "features": a1.json()["features"],
+            "veo_model": "veo-3.1-fast-generate-001",
+        },
+    )
+    assert plan.status_code == 200, plan.text
+    pjson = plan.json()
+    assert len(pjson["scenes"]) == 3
+    assert all(s["on_screen_super"] for s in pjson["scenes"])
+
+    # Stitch with burn_supers=True
+    for idx, sc in enumerate(pjson["scenes"]):
+        sc["generated_video_url"] = scenes[idx]["generated_video_url"]
+    st2 = client.post(
+        "/api/stitch-animatic",
+        json={
+            "project_id": project_id,
+            "campaign_name": "Aurora Park — SkyRealm 2027",
+            "aspect_ratio": "16:9",
+            "burn_supers": True,
+            "scenes": pjson["scenes"],
+        },
+    )
+    assert st2.status_code == 200, st2.text
+    assert st2.json()["total_duration_seconds"] >= 15.0

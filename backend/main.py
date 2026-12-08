@@ -25,7 +25,12 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from backend.config import BASE_DIR, MEDIA_DIR, estimate_veo_cost, runtime_config
-from backend.demo_service import DEMO_PRESETS, demo_assess_video, demo_audit_concept
+from backend.demo_service import (
+    DEMO_PRESETS,
+    demo_assess_video,
+    demo_audit_concept,
+    demo_plan_remediated_scenes,
+)
 from backend.schemas import (
     AssessVideoRequest,
     AssessVideoResponse,
@@ -34,6 +39,8 @@ from backend.schemas import (
     ConfigUpdateRequest,
     GenerateSceneRequest,
     GenerateSceneResponse,
+    PlanRemediatedScenesRequest,
+    PlanRemediatedScenesResponse,
     StitchAnimaticRequest,
     StitchAnimaticResponse,
 )
@@ -50,8 +57,9 @@ from backend.vertex_service import (
     vertex_assess_video,
     vertex_audit_concept,
     vertex_generate_scene_video,
+    vertex_plan_remediated_scenes,
 )
-from backend.video_stitcher import render_demo_scene_mp4, stitch_scene_clips
+from backend.video_stitcher import probe_aspect_ratio, render_demo_scene_mp4, stitch_scene_clips
 
 app = FastAPI(
     title="ABCD Creative Studio",
@@ -331,6 +339,8 @@ def stitch_animatic(req: StitchAnimaticRequest) -> StitchAnimaticResponse:
             project_id=req.project_id,
             clip_paths=clip_paths,
             aspect_ratio=req.aspect_ratio,
+            scenes=req.scenes,
+            burn_supers=req.burn_supers,
         )
         gcs_uri = None
         if runtime_config.mode == "vertex" and runtime_config.gcs_bucket.strip():
@@ -391,6 +401,41 @@ def assess_video(req: AssessVideoRequest) -> AssessVideoResponse:
         {
             "latest_score": result.overall_score,
             "video_assessments": history,
+        },
+    )
+    return result
+
+
+@app.post("/api/plan-remediated-scenes", response_model=PlanRemediatedScenesResponse)
+def plan_remediated_scenes(req: PlanRemediatedScenesRequest) -> PlanRemediatedScenesResponse:
+    """Turn Stage 3 ABCD recommendations + uploaded/stitched video into 3 upgraded Veo 3.1 scenes."""
+    raw_url = req.video_url.split("?")[0]
+    video_path = resolve_media_url_to_path(raw_url)
+    snap = load_project_snapshot(req.project_id) or {}
+    gcs_uri = req.gcs_uri or snap.get("stitched_gcs_uri")
+
+    if not video_path and not gcs_uri:
+        raise HTTPException(status_code=400, detail="Source video not found. Upload or stitch a video first.")
+
+    detected_aspect = probe_aspect_ratio(video_path, default=req.aspect_ratio)
+
+    try:
+        if runtime_config.mode == "vertex":
+            result = vertex_plan_remediated_scenes(req, video_path, detected_aspect=detected_aspect, gcs_uri=gcs_uri)
+        else:
+            result = demo_plan_remediated_scenes(req, detected_aspect=detected_aspect)
+    except ValueError as exc:
+        logger.exception("Remediation planning validation error: %s", exc)
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("Remediation planning failed: %s", exc)
+        raise HTTPException(status_code=500, detail=f"Failed to plan remediated scenes: {exc}") from exc
+
+    save_project_snapshot(
+        req.project_id,
+        {
+            "aspect_ratio": result.aspect_ratio,
+            "scenes": [s.model_dump() for s in result.scenes],
         },
     )
     return result

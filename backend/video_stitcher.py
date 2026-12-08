@@ -231,12 +231,78 @@ def render_demo_scene_mp4(
     return mp4_path
 
 
+def _render_super_overlay_png(
+    super_text: str,
+    width: int,
+    height: int,
+    aspect_ratio: str,
+    is_cta: bool,
+    out_png: Path,
+) -> Path:
+    """Create a crisp, transparent broadcast-style Super or CTA pill overlay PNG inside safe zones."""
+    canvas = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(canvas)
+
+    font_size = max(28, int(width * (0.044 if aspect_ratio == "9:16" else 0.032)))
+    font = _load_font(font_size, bold=True)
+    max_chars = 22 if aspect_ratio == "9:16" else 36
+    lines = textwrap.wrap(super_text.strip(), width=max_chars)[:2]
+    if not lines:
+        canvas.save(out_png, format="PNG")
+        return out_png
+
+    line_bboxes = [draw.textbbox((0, 0), ln, font=font) for ln in lines]
+    max_tw = max((b[2] - b[0]) for b in line_bboxes)
+    line_h = max((b[3] - b[1]) for b in line_bboxes) + 10
+
+    pad_x = 30
+    pad_y = 18
+    box_w = min(width - 64, max_tw + pad_x * 2)
+    box_h = len(lines) * line_h + pad_y * 2 - 6
+
+    # Keep safely inside YouTube Shorts 9:16 center-lower safe zone (above bottom 22% UI)
+    # and clean broadcast lower-third for 16:9
+    x0 = (width - box_w) // 2
+    y0 = int(height * (0.68 if aspect_ratio == "9:16" else 0.78)) - box_h // 2
+
+    if is_cta:
+        bg_fill = (11, 87, 208, 238)       # Google Primary Blue CTA pill
+        border_col = (255, 255, 255, 210)
+    else:
+        bg_fill = (18, 22, 28, 224)        # Crisp dark translucent broadcast bar
+        border_col = (255, 255, 255, 90)
+
+    draw.rounded_rectangle(
+        [x0, y0, x0 + box_w, y0 + box_h],
+        radius=16 if is_cta else 12,
+        fill=bg_fill,
+        outline=border_col,
+        width=2,
+    )
+
+    cy = y0 + pad_y - 2
+    for ln, b in zip(lines, line_bboxes):
+        tw = b[2] - b[0]
+        tx = x0 + (box_w - tw) // 2
+        draw.text((tx, cy), ln, fill=(255, 255, 255, 255), font=font)
+        cy += line_h
+
+    canvas.save(out_png, format="PNG")
+    return out_png
+
+
 def stitch_scene_clips(
     project_id: str,
     clip_paths: list[Path],
     aspect_ratio: str,
+    scenes: Optional[list[ScenePlan]] = None,
+    burn_supers: bool = False,
 ) -> tuple[Path, float]:
-    """Normalize and concatenate multiple scene MP4 clips into one seamless animatic MP4."""
+    """Normalize and concatenate multiple scene MP4 clips into one seamless animatic MP4.
+
+    When burn_supers=True and scenes provide on_screen_super text, composites crisp
+    broadcast-safe lower-third Supers / CTA overlays directly onto each clip.
+    """
     if not clip_paths:
         raise ValueError("No generated scene clips provided for stitching.")
 
@@ -246,22 +312,45 @@ def stitch_scene_clips(
 
     w, h = _resolve_dimensions(aspect_ratio)
 
-    # Probe each clip for audio stream; build filter_complex so clips with or without audio concat cleanly
     inputs: list[str] = []
     filter_parts: list[str] = []
     concat_inputs: list[str] = []
     total_duration = 0.0
 
+    # First register all video inputs (0..n-1), then any overlay PNG inputs (n..)
+    overlay_map: dict[int, int] = {}
+    overlay_files: list[Path] = []
     for idx, clip in enumerate(clip_paths):
         inputs.extend(["-i", str(clip)])
+
+    if burn_supers and scenes:
+        sorted_scenes = sorted(scenes, key=lambda s: s.scene_number)
+        for idx in range(min(len(clip_paths), len(sorted_scenes))):
+            super_txt = (sorted_scenes[idx].on_screen_super or "").strip()
+            if super_txt:
+                is_cta = idx == len(clip_paths) - 1 or any(
+                    k in super_txt.lower() for k in ("shop", "book", "learn", "visit", "register", "buy", "explore", "now", "today", ".com")
+                )
+                ov_png = proj_media / f"super_overlay_{idx + 1:02d}.png"
+                _render_super_overlay_png(super_txt, w, h, aspect_ratio, is_cta, ov_png)
+                overlay_map[idx] = len(clip_paths) + len(overlay_files)
+                overlay_files.append(ov_png)
+                inputs.extend(["-i", str(ov_png)])
+
+    for idx, clip in enumerate(clip_paths):
         dur = probe_video_duration(clip)
         total_duration += dur
         has_audio = probe_has_audio(clip)
 
+        base_v = f"vb{idx}" if idx in overlay_map else f"v{idx}"
         filter_parts.append(
             f"[{idx}:v]scale={w}:{h}:force_original_aspect_ratio=decrease,"
-            f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=24,format=yuv420p[v{idx}]"
+            f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=24,format=yuv420p[{base_v}]"
         )
+        if idx in overlay_map:
+            ov_idx = overlay_map[idx]
+            filter_parts.append(f"[{base_v}][{ov_idx}:v]overlay=0:0:format=auto,format=yuv420p[v{idx}]")
+
         if has_audio:
             filter_parts.append(
                 f"[{idx}:a]aresample=48000,aformat=channel_layouts=stereo[a{idx}]"
@@ -293,6 +382,29 @@ def stitch_scene_clips(
     ]
     subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     return out_path, round(total_duration, 1)
+
+
+def probe_aspect_ratio(video_path: Optional[Path], default: str = "16:9") -> str:
+    """Detect whether an uploaded video is 9:16 vertical or 16:9 landscape."""
+    if not video_path or not video_path.exists():
+        return default
+    cmd = [
+        "ffprobe",
+        "-v", "error",
+        "-select_streams", "v:0",
+        "-show_entries", "stream=width,height",
+        "-of", "csv=s=x:p=0",
+        str(video_path),
+    ]
+    res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+        parts = res.stdout.strip().split("x")
+        if len(parts) == 2:
+            w, h = int(parts[0]), int(parts[1])
+            return "9:16" if h > w else "16:9"
+    except ValueError:
+        pass
+    return default
 
 
 def probe_video_duration(video_path: Path) -> float:

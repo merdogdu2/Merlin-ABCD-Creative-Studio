@@ -17,6 +17,8 @@ from backend.schemas import (
     AssessVideoResponse,
     AuditConceptRequest,
     AuditConceptResponse,
+    PlanRemediatedScenesRequest,
+    PlanRemediatedScenesResponse,
     ScenePlan,
 )
 
@@ -532,4 +534,76 @@ def demo_assess_video(req: AssessVideoRequest, previous_score: Optional[int] = N
         production_readiness_note=readiness,
         features=features,
         previous_score=previous_score,
+    )
+
+
+def demo_plan_remediated_scenes(
+    req: PlanRemediatedScenesRequest,
+    detected_aspect: str,
+) -> PlanRemediatedScenesResponse:
+    """Build 3 ABCD-optimized scenes incorporating all FAIL/PARTIAL recommendations in Demo Mode."""
+    brand = req.brand_name.strip() or "Your Brand"
+    issues = [f for f in req.features if f.status != "PASS"]
+    fixes_summary = [f"Fixed [{f.pillar}] {f.name}" for f in issues[:5]] or [
+        "Bright immediate 0–5s hook + See & Say branding",
+        "Relatable human close-ups + conversational voiceover",
+        "Explicit visual & spoken Call-to-Action end card",
+    ]
+
+    scenes = [
+        ScenePlan(
+            scene_number=1,
+            title="Upgraded Opening Hook (0–5s)",
+            time_range="00:00–00:06",
+            duration_seconds=6,
+            visual_description=f"Bright, high-contrast immediate close-up action opening showcasing {brand} logo in the first 2 seconds.",
+            veo_prompt=(
+                f"Dynamic rapid-cut {detected_aspect} commercial hook in bright high-contrast daylight: "
+                f"immediate kinetic action showcasing {brand} branded logo and signature colors in frame within 00:00–00:03. "
+                f"Tight framing for mobile clarity, energetic camera movement. Voiceover says: Welcome to {brand} — feel the magic right now!"
+            ),
+            audio_direction=f"Punchy SFX at 00:00 + upbeat voiceover says: Welcome to {brand}!",
+            on_screen_super=f"{brand.upper()} · DISCOVER NOW",
+            abcd_focus=["Attention · 0-5s Hook", "Branding · See & Say"],
+        ),
+        ScenePlan(
+            scene_number=2,
+            title="Human Connection & Synced Supers",
+            time_range="00:06–00:12",
+            duration_seconds=6,
+            visual_description=f"Tight close-ups of delighted people smiling and reacting with awe inside {brand}'s signature palette.",
+            veo_prompt=(
+                f"Bright tight close-up {detected_aspect} shot of relatable smiling families and friends cheering together "
+                f"while experiencing {brand} in signature brand colors. Warm, conversational voiceover says: "
+                f"Built for unforgettable moments you will want to share."
+            ),
+            audio_direction=f"Warm conversational voiceover synced with super + uplifting music build.",
+            on_screen_super=f"EXPERIENCE {brand.upper()}",
+            abcd_focus=["Connection · People", "Attention · Synced Supers"],
+        ),
+        ScenePlan(
+            scene_number=3,
+            title="Hero Climax & Explicit CTA",
+            time_range="00:12–00:18",
+            duration_seconds=6,
+            visual_description=f"High-energy finale with prominent {brand} logo lockup and clear visual + spoken Call to Action.",
+            veo_prompt=(
+                f"High-energy {detected_aspect} finale shot with vibrant lighting, prominent {brand} brand logo lockup "
+                f"centered inside safe zone. Energetic voiceover says: Book now and explore {brand} today!"
+            ),
+            audio_direction=f"Energetic voiceover says: Book now and explore {brand} today! Clean sonic brand sting.",
+            on_screen_super=f"EXPLORE {brand.upper()} · BOOK NOW",
+            abcd_focus=["Direction · Clear CTA", "Branding · Lockup"],
+        ),
+    ]
+
+    cost = estimate_veo_cost(req.veo_model, 18, resolution="720p")
+    return PlanRemediatedScenesResponse(
+        project_id=req.project_id,
+        mode_used="demo",
+        model_used="demo-remediation-planner (simulated Gemini 2.5 Pro)",
+        aspect_ratio=detected_aspect,  # type: ignore[arg-type]
+        applied_fixes_summary=fixes_summary,
+        scenes=scenes,
+        estimated_veo_cost_usd=cost,
     )
