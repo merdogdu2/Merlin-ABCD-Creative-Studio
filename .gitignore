@@ -1,0 +1,20 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+
+# Local runtime media, uploads & project snapshots
+data/
+
+# Environment & credentials
+.env
+.env.local
+*.json.key
+*credentials*.json
+
+# OS / Editor
+.DS_Store
+.vscode/
+.idea/

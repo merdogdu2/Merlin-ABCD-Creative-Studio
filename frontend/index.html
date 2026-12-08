@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ABCD Creative Studio — Google Cloud Vertex AI &amp; YouTube ABCDs</title>
+  <meta name="description" content="Validate video ad scripts and storyboards against Google's YouTube ABCD framework, generate Veo 3.1 animatics on Vertex AI, and run multimodal ABCDs Detector assessments before filming." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Roboto:wght@400;500;700&family=Roboto+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css?v=3" />
+</head>
+<body>
+  <!-- Signature 4-color Google hairline -->
+  <div class="google-top-stripe" aria-hidden="true"></div>
+
+  <!-- ==================== GOOGLE CLOUD TOP APP BAR ==================== -->
+  <header class="topbar" role="banner">
+    <div class="topbar-inner">
+      <div class="google-lockup">
+        <!-- Crisp Google Cloud 4-color emblem -->
+        <svg class="gcloud-logo" viewBox="0 0 36 28" width="32" height="26" aria-hidden="true">
+          <path d="M23.1 10.6h1.9l4.2-4.2.2-1.8C26.4 1.8 22.5 0 18.2 0 10.9 0 4.8 4.9 2.9 11.6c.4-.3 1.4-.1 1.4-.1l8.5-1.4s.4-.7.7-.7c1.6-1.7 3.9-2.8 6.4-2.8 1.2 0 2.3.3 3.2.8l0 3.2z" fill="#EA4335" />
+          <path d="M31.9 11.6c-.8-2.8-2.4-5.2-4.5-7l-4.3 4.3c1.6 1.3 2.6 3.3 2.6 5.5v.8c2.2 0 4 1.8 4 4s-1.8 4-4 4h-8.1l-.8.8v4.8l.8.8h8.1c5.1 0 9.3-4.1 9.3-9.3 0-3.1-1.5-5.9-3.9-7.6l.8-1.1z" fill="#4285F4" />
+          <path d="M9.6 27.6h8.1v-6.4H9.6c-.6 0-1.2-.1-1.7-.4l-1.1.3-3.2 3.2-.3 1.1c1.7 1.4 3.9 2.2 6.3 2.2z" fill="#34A853" />
+          <path d="M9.6 11.2C4.3 11.2 0 15.5 0 20.8c0 2.9 1.3 5.5 3.3 7.3l4.6-4.6c-.9-.5-1.5-1.5-1.5-2.7 0-1.7 1.4-3.2 3.2-3.2 1.2 0 2.2.6 2.7 1.5l4.6-4.6c-1.8-2-4.4-3.3-7.3-3.3z" fill="#FBBC05" />
+        </svg>
+        <div class="lockup-text">
+          <div class="lockup-row">
+            <span class="google-brand">Google Cloud</span>
+            <span class="lockup-divider" aria-hidden="true"></span>
+            <h1 class="app-title">ABCD Creative Studio</h1>
+          </div>
+        </div>
+      </div>
+
+      <!-- Centered Material 3 Pill Stepper -->
+      <nav class="stepper" aria-label="Workflow stages">
+        <button type="button" class="step-pill active" id="nav-stage-1" data-stage="1">
+          <span class="step-dot">1</span>
+          <span>Pre-Production Audit</span>
+          <span class="step-score hidden" id="rail-badge-1"></span>
+        </button>
+        <svg class="step-chevron" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>
+        <button type="button" class="step-pill" id="nav-stage-2" data-stage="2">
+          <span class="step-dot">2</span>
+          <span>Veo 3.1 Animatic</span>
+          <span class="step-score hidden" id="rail-badge-2"></span>
+        </button>
+        <svg class="step-chevron" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>
+        <button type="button" class="step-pill" id="nav-stage-3" data-stage="3">
+          <span class="step-dot">3</span>
+          <span>Video ABCDs Score</span>
+          <span class="step-score hidden" id="rail-badge-3"></span>
+        </button>
+      </nav>
+
+      <div class="topbar-right">
+        <div class="cost-badge" id="gov-cost-chip" title="Estimated Veo 3.1 GCP spend">
+          <span class="cost-dot"></span>
+          <span id="gov-cost-text">Est. $1.80</span>
+        </div>
+
+        <div class="mode-segmented" role="group" aria-label="Execution backend mode">
+          <button type="button" class="seg-btn active" id="btn-mode-demo" data-mode="demo">Demo</button>
+          <button type="button" class="seg-btn" id="btn-mode-vertex" data-mode="vertex">Vertex AI</button>
+        </div>
+
+        <button type="button" class="icon-circle-btn" id="btn-open-settings" title="Vertex AI &amp; GCP Settings" aria-label="Vertex AI and GCP Settings">
+          <svg class="ic" viewBox="0 0 24 24"><path fill="currentColor" d="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Subtle Governance Bar -->
+  <div class="trust-strip" role="status">
+    <div class="trust-inner">
+      <div class="trust-left">
+        <svg class="ic ic-sm ic-green" viewBox="0 0 24 24"><path fill="currentColor" d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-2 16l-4-4 1.41-1.41L10 14.17l6.59-6.59L18 9l-8 8z"/></svg>
+        <span id="gov-mode-summary">Demo Mode active &mdash; real FFmpeg storyboard animatics &amp; reactive ABCD scoring (zero GCP spend).</span>
+      </div>
+      <span class="trust-tag" id="gov-ip-chip">Vertex AI &middot; Zero Training &middot; GCP Commit Eligible</span>
+    </div>
+  </div>
+
+  <!-- ==================== MAIN WORKSPACE ==================== -->
+  <main class="studio-main" id="studio-main">
+
+    <!-- ==================== STAGE 1: SCRIPT & PRE-PRODUCTION AUDIT ==================== -->
+    <section class="stage-panel active" id="stage-1" aria-labelledby="stage-1-heading">
+      <!-- Google Hero Banner + Visual Starter Cards -->
+      <div class="google-hero-card">
+        <div class="hero-copy">
+          <div class="gemini-eyebrow">
+            <svg class="spark-ic" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+              <path fill="#1A73E8" d="M12 2C12.8 7.5 16.5 11.2 22 12C16.5 12.8 12.8 16.5 12 22C11.2 16.5 7.5 12.8 2 12C7.5 11.2 11.2 7.5 12 2Z"/>
+            </svg>
+            <span>Powered by Gemini &amp; Veo 3.1 on Vertex AI</span>
+          </div>
+          <h2 id="stage-1-heading">Validate video ad concepts before production</h2>
+          <p class="hero-desc">Score scripts and storyboards against YouTube&rsquo;s 13 ABCD criteria, turn shots into Veo 3.1 animatics, and fix 0&ndash;5s gaps before spending filming budget.</p>
+        </div>
+        <div class="starter-cards" id="preset-chips" role="group" aria-label="Quick-start sample campaigns">
+          <!-- Populated dynamically with visual 16:9 / 9:16 starter cards -->
+        </div>
+      </div>
+
+      <div class="stage-grid two-col">
+        <!-- Left Panel: Creative Composer -->
+        <div class="m3-surface">
+          <div class="surface-top">
+            <div>
+              <h3>Creative brief &amp; storyboard composer</h3>
+              <p class="muted">Edit your script beats or upload storyboard artwork for multimodal analysis.</p>
+            </div>
+            <select id="preset-select" class="sr-only" aria-label="Sample campaign selector">
+              <option value="">Load sample campaign…</option>
+            </select>
+          </div>
+
+          <form id="brief-form" class="form-stack">
+            <!-- Campaign + Brand row -->
+            <div class="field-row">
+              <div class="m3-field">
+                <label for="input-campaign">Campaign name</label>
+                <input id="input-campaign" type="text" required placeholder="e.g., Summer 2027 World Launch" />
+              </div>
+              <div class="m3-field">
+                <label for="input-brand">Brand name</label>
+                <input id="input-brand" type="text" required placeholder="e.g., Aurora Park" />
+              </div>
+            </div>
+
+            <!-- Sleek inline pill configuration strip -->
+            <div class="config-pill-bar">
+              <div class="inline-select">
+                <label for="input-objective">Goal</label>
+                <select id="input-objective">
+                  <option value="Awareness">Awareness</option>
+                  <option value="Consideration">Consideration</option>
+                  <option value="Action">Action</option>
+                </select>
+              </div>
+              <div class="inline-select">
+                <label for="input-aspect">Format</label>
+                <select id="input-aspect">
+                  <option value="16:9">16:9 YouTube In-Stream</option>
+                  <option value="9:16">9:16 YouTube Shorts</option>
+                </select>
+              </div>
+              <div class="inline-select">
+                <label for="input-duration">Length</label>
+                <select id="input-duration">
+                  <option value="12">12s (3 &times; 4s)</option>
+                  <option value="18" selected>18s (3 &times; 6s)</option>
+                  <option value="22">22s (6s + 8s + 8s)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="m3-field">
+              <div class="label-row">
+                <label for="input-script">Script &amp; scene beats</label>
+                <span class="hint-chip">Include timestamps like [00:00-00:06]</span>
+              </div>
+              <textarea id="input-script" rows="6" required placeholder="[00:00-00:06] Opening scene visuals, voiceover, on-screen super..."></textarea>
+            </div>
+
+            <details class="optional-drawer" open>
+              <summary>Storyboard notes &amp; reference frames <span class="opt-pill">Optional</span></summary>
+              <div class="optional-body">
+                <div class="m3-field">
+                  <label for="input-notes">Visual direction</label>
+                  <textarea id="input-notes" rows="2" placeholder="Framing, visual style, color palette, brand asset placement..."></textarea>
+                </div>
+                <div class="upload-zone" id="storyboard-dropzone">
+                  <input id="input-storyboard-files" type="file" accept="image/png,image/jpeg,image/webp" multiple />
+                  <svg class="ic ic-blue" viewBox="0 0 24 24"><path fill="currentColor" d="M19 7v2.99s-1.99.01-2 0V7h-3s.01-1.99 0-2h3V2h2v3h3v2h-3zm-3 4V8h-3V5H5c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2v-8h-3zM5 19l3-4 2 3 3-4 4 5H5z"/></svg>
+                  <span class="upload-hint">Drop storyboard frames (PNG/JPG) or <strong>browse</strong> &mdash; used for Gemini &amp; Veo Image-to-Video</span>
+                </div>
+                <div class="thumb-strip" id="storyboard-thumbs"></div>
+              </div>
+            </details>
+
+            <div class="form-actions">
+              <button type="submit" class="btn btn-primary btn-lg" id="btn-run-audit">
+                <svg class="ic" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2C12.8 7.5 16.5 11.2 22 12C16.5 12.8 12.8 16.5 12 22C11.2 16.5 7.5 12.8 2 12C7.5 11.2 11.2 7.5 12 2Z"/></svg>
+                <span>Run pre-production ABCD audit</span>
+              </button>
+              <button type="button" class="btn btn-text" id="btn-jump-upload-video">
+                <svg class="ic" viewBox="0 0 24 24"><path fill="currentColor" d="M9 16h6v-6h4l-7-7-7 7h4zm-4 2h14v2H5z"/></svg>
+                <span>Score an existing MP4</span>
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <!-- Right Panel: Pre-Audit Preview / Live Scorecard -->
+        <div class="m3-surface" id="pre-audit-results-card">
+          <div class="readiness-preview" id="pre-audit-empty">
+            <div class="preview-header">
+              <span class="yt-badge">YouTube ABCD 2.0 Rubric</span>
+              <h3>13 automated creative checks</h3>
+              <p class="muted">Click <strong>Run pre-production ABCD audit</strong> to score your concept across Google&rsquo;s 4 creative effectiveness pillars and auto-generate Veo 3.1 shot prompts.</p>
+            </div>
+
+            <!-- Visual 0-5s Skip Gate Diagram -->
+            <div class="skip-diagram">
+              <div class="skip-diagram-labels">
+                <span>00:00 Open</span>
+                <span class="skip-marker-text">00:05 YouTube Skip Gate</span>
+                <span>00:18 CTA</span>
+              </div>
+              <div class="skip-bar">
+                <div class="skip-seg seg-a">Hook + See &amp; Say Brand</div>
+                <div class="skip-seg seg-c">Human Story + Supers</div>
+                <div class="skip-seg seg-d">Clear CTA</div>
+              </div>
+            </div>
+
+            <!-- 4 Google-Colored ABCD Framework Cards -->
+            <div class="abcd-overview-grid">
+              <div class="abcd-tile tile-a">
+                <div class="tile-letter">A</div>
+                <div>
+                  <strong>Attention</strong>
+                  <p>Heartbeat pacing, tight mobile framing, immediate audio &amp; synced supers.</p>
+                </div>
+              </div>
+              <div class="abcd-tile tile-b">
+                <div class="tile-letter">B</div>
+                <div>
+                  <strong>Branding</strong>
+                  <p>Early visual logo &amp; spoken See-and-Say brand mention inside 0&ndash;5s.</p>
+                </div>
+              </div>
+              <div class="abcd-tile tile-c">
+                <div class="tile-letter">C</div>
+                <div>
+                  <strong>Connection</strong>
+                  <p>Relatable human emotion and focused, conversational script copy.</p>
+                </div>
+              </div>
+              <div class="abcd-tile tile-d">
+                <div class="tile-letter">D</div>
+                <div>
+                  <strong>Direction</strong>
+                  <p>Unambiguous visual and spoken Call-to-Action driving next steps.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="hidden" id="pre-audit-populated">
+            <div class="score-hero">
+              <div class="score-ring-wrap" id="pre-score-dial">
+                <svg class="score-ring" viewBox="0 0 100 100" aria-hidden="true">
+                  <circle class="ring-track" cx="50" cy="50" r="42" />
+                  <circle class="ring-progress" id="pre-ring-arc" cx="50" cy="50" r="42" />
+                </svg>
+                <div class="ring-label">
+                  <span class="score-number" id="pre-score-num">0</span>
+                  <span class="score-denom">/100</span>
+                </div>
+              </div>
+              <div class="score-meta">
+                <span class="verdict-chip" id="pre-verdict-tag">Needs fixes</span>
+                <p class="score-summary" id="pre-summary-text"></p>
+                <p class="mono-meta" id="pre-model-meta"></p>
+              </div>
+            </div>
+
+            <div class="pillar-grid" id="pre-pillar-bars"></div>
+
+            <div class="priority-card" id="pre-priority-box">
+              <h4>Highest-impact pre-production fixes</h4>
+              <ul id="pre-priority-list"></ul>
+            </div>
+
+            <div class="action-bar">
+              <button type="button" class="btn btn-tonal-green" id="btn-apply-fixes">
+                <svg class="ic" viewBox="0 0 24 24"><path fill="currentColor" d="M7.5 5.6L10 7 8.6 4.5 10 2 7.5 3.4 5 2l1.4 2.5L5 7zm12 9.8L17 14l1.4 2.5L17 19l2.5-1.4L22 19l-1.4-2.5L22 14zM22 2l-2.5 1.4L17 2l1.4 2.5L17 7l2.5-1.4L22 7l-1.4-2.5zm-7.63 5.29a.996.996 0 00-1.41 0L1.29 18.96a.996.996 0 000 1.41l2.34 2.34c.39.39 1.02.39 1.41 0L16.7 11.05a.996.996 0 000-1.41l-2.33-2.35z"/></svg>
+                <span>Apply AI fixes &amp; re-audit</span>
+              </button>
+              <button type="button" class="btn btn-primary" id="btn-to-stage-2">
+                <span>Open Veo 3.1 Studio</span>
+                <svg class="ic" viewBox="0 0 24 24"><path fill="currentColor" d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/></svg>
+              </button>
+            </div>
+
+            <div class="feature-header-row">
+              <h4>ABCD criteria breakdown</h4>
+              <div class="filter-chips" id="pre-filter-tabs">
+                <button type="button" class="fchip active" data-filter="all">All</button>
+                <button type="button" class="fchip" data-filter="issues">Gaps only</button>
+                <button type="button" class="fchip" data-filter="first5s">First 5s</button>
+              </div>
+            </div>
+            <div class="feature-list" id="pre-feature-list"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== STAGE 2: VEO 3.1 SCENE GENERATOR & STITCHER ==================== -->
+    <section class="stage-panel" id="stage-2" aria-labelledby="stage-2-heading">
+      <div class="stage-header-bar">
+        <div>
+          <h2 id="stage-2-heading">Veo 3.1 animatic studio</h2>
+          <p class="muted">Fine-tune each 4&ndash;8s storyboard scene, generate clips with native audio on Vertex AI, and stitch into a full preview cut.</p>
+        </div>
+        <div class="toolbar-controls">
+          <div class="inline-select bg-white">
+            <label for="select-veo-model">Model</label>
+            <select id="select-veo-model">
+              <option value="veo-3.1-fast-generate-001">Veo 3.1 Fast ($0.10/s)</option>
+              <option value="veo-3.1-lite-generate-001">Veo 3.1 Lite ($0.05/s)</option>
+              <option value="veo-3.1-generate-001">Veo 3.1 Standard ($0.40/s)</option>
+            </select>
+          </div>
+          <div class="inline-select bg-white">
+            <label for="select-resolution">Res</label>
+            <select id="select-resolution">
+              <option value="720p">720p</option>
+              <option value="1080p">1080p</option>
+            </select>
+          </div>
+          <button type="button" class="btn btn-primary" id="btn-generate-all">
+            <svg class="ic" viewBox="0 0 24 24"><path fill="currentColor" d="M18 4l2 4h-3l-2-4h-2l2 4h-3l-2-4H8l2 4H7L5 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V4h-4z"/></svg>
+            <span>Generate all scenes</span>
+          </button>
+          <button type="button" class="btn btn-tonal-green" id="btn-stitch-animatic" disabled>
+            <svg class="ic" viewBox="0 0 24 24"><path fill="currentColor" d="M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-8 12.5v-9l6 4.5-6 4.5z"/></svg>
+            <span>Stitch animatic</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Visual Storyboard Timeline Strip -->
+      <div class="timeline-strip hidden" id="scene-timeline-strip"></div>
+
+      <div class="scenes-grid" id="scenes-grid"></div>
+
+      <div class="m3-surface theater-card hidden" id="stitched-theater">
+        <div class="theater-grid">
+          <div class="video-monitor">
+            <div class="monitor-bar">
+              <span class="monitor-pill">Stitched Animatic</span>
+              <span class="monitor-skip">00:05 YouTube Skip Gate</span>
+              <span class="mono-light" id="stitched-duration-label">00:18</span>
+            </div>
+            <video id="stitched-video-player" controls playsinline></video>
+          </div>
+          <div class="theater-meta">
+            <span class="yt-badge">Ready for ABCDs Detector</span>
+            <h3 id="stitched-title">Full animatic stitched</h3>
+            <p class="muted" id="stitched-desc">Scenes are normalized to 24fps H.264/AAC via FFmpeg. Run Stage 3 to score rendered visuals, pacing, and audio against Google&rsquo;s YouTube ABCDs Detector.</p>
+            <p class="mono-meta" id="stitched-gcs-uri"></p>
+            <div class="form-actions">
+              <button type="button" class="btn btn-primary btn-lg" id="btn-run-video-assess">
+                <span>Run Video ABCDs Detector</span>
+                <svg class="ic" viewBox="0 0 24 24"><path fill="currentColor" d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/></svg>
+              </button>
+              <a class="btn btn-outlined" id="btn-download-animatic" download="animatic.mp4">Download MP4</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== STAGE 3: VIDEO ABCDs DETECTOR SCORECARD ==================== -->
+    <section class="stage-panel" id="stage-3" aria-labelledby="stage-3-heading">
+      <div class="stage-header-bar">
+        <div>
+          <h2 id="stage-3-heading">YouTube ABCDs Detector scorecard</h2>
+          <p class="muted">Timestamped multimodal diagnostics across Attention, Branding, Connection, and Direction with 1-click scene patching.</p>
+        </div>
+        <div class="toolbar-controls">
+          <button type="button" class="btn btn-outlined" id="btn-export-report">Export JSON</button>
+          <button type="button" class="btn btn-outlined" id="btn-print-report">Print / PDF</button>
+          <button type="button" class="btn btn-tonal" id="btn-back-stage-2">&larr; Scene editor</button>
+        </div>
+      </div>
+
+      <div class="stage-grid video-score-grid">
+        <div class="m3-surface sticky-video-col">
+          <div class="video-monitor">
+            <div class="monitor-bar">
+              <span class="monitor-pill">Video under review</span>
+              <span class="monitor-skip">Click any timestamp to seek</span>
+            </div>
+            <video id="assess-video-player" controls playsinline></video>
+          </div>
+
+          <div class="upload-inline">
+            <label for="input-standalone-video" class="btn btn-outlined btn-sm">Upload MP4 to score</label>
+            <input id="input-standalone-video" type="file" accept="video/mp4,video/quicktime" class="sr-only" />
+            <button type="button" class="btn btn-primary btn-sm" id="btn-reassess-video">Re-run detector</button>
+          </div>
+
+          <div class="iteration-history hidden" id="iteration-history">
+            <h4>Iteration progress</h4>
+            <div class="iteration-pills" id="iteration-pills"></div>
+          </div>
+        </div>
+
+        <div class="m3-surface" id="video-scorecard-card">
+          <div class="readiness-preview" id="video-score-empty">
+            <span class="yt-badge">Multimodal Video Assessment</span>
+            <h3>No video assessed yet</h3>
+            <p class="muted">Generate and stitch your animatic in Stage 2, or upload an existing MP4 cut on the left to evaluate real video &amp; audio against YouTube&rsquo;s 13 ABCD criteria.</p>
+          </div>
+
+          <div class="hidden" id="video-score-populated">
+            <div class="score-hero">
+              <div class="score-ring-wrap" id="video-score-dial">
+                <svg class="score-ring" viewBox="0 0 100 100" aria-hidden="true">
+                  <circle class="ring-track" cx="50" cy="50" r="42" />
+                  <circle class="ring-progress" id="video-ring-arc" cx="50" cy="50" r="42" />
+                </svg>
+                <div class="ring-label">
+                  <span class="score-number" id="video-score-num">0</span>
+                  <span class="score-denom">/100</span>
+                </div>
+              </div>
+              <div class="score-meta">
+                <div class="verdict-row">
+                  <span class="verdict-chip" id="video-verdict-tag">Ready</span>
+                  <span class="delta-chip hidden" id="video-delta-badge">+0 pts</span>
+                </div>
+                <p class="score-summary" id="video-summary-text"></p>
+                <p class="readiness-note" id="video-readiness-note"></p>
+                <p class="mono-meta" id="video-model-meta"></p>
+              </div>
+            </div>
+
+            <div class="pillar-grid" id="video-pillar-bars"></div>
+
+            <div class="feature-header-row">
+              <h4>Timestamped ABCDs matrix</h4>
+              <div class="filter-chips" id="video-filter-tabs">
+                <button type="button" class="fchip active" data-filter="all">All</button>
+                <button type="button" class="fchip" data-filter="issues">Action needed</button>
+                <button type="button" class="fchip" data-filter="first5s">First 5s</button>
+              </div>
+            </div>
+            <div class="feature-list" id="video-feature-list"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== M3 SIDE SHEET: GCP SETTINGS ==================== -->
+  <div class="drawer-backdrop hidden" id="settings-backdrop"></div>
+  <aside class="drawer hidden" id="settings-drawer" aria-labelledby="settings-title">
+    <div class="drawer-head">
+      <h2 id="settings-title">Vertex AI &amp; GCP settings</h2>
+      <button type="button" class="icon-circle-btn" id="btn-close-settings" aria-label="Close settings">
+        <svg class="ic" viewBox="0 0 24 24"><path fill="currentColor" d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+      </button>
+    </div>
+    <div class="drawer-body">
+      <div class="callout-google">
+        <strong>Enterprise Vertex AI / Agent Platform</strong>
+        <p>Runs on <code>aiplatform.googleapis.com</code> inside your GCP project &mdash; 100% eligible for GCP commitment drawdown, zero training on unreleased campaign IP, and C2PA Content Credentials.</p>
+      </div>
+
+      <form id="settings-form" class="form-stack">
+        <div class="m3-field">
+          <label for="cfg-mode">Execution mode</label>
+          <select id="cfg-mode">
+            <option value="demo">Demo mode (FFmpeg animatics + reactive simulator)</option>
+            <option value="vertex">Live Vertex AI (Gemini + Veo 3.1 + GCS)</option>
+          </select>
+        </div>
+        <div class="m3-field">
+          <label for="cfg-project">GCP project ID</label>
+          <input id="cfg-project" type="text" placeholder="my-gcp-project-id" />
+          <span class="field-hint">Uses Application Default Credentials or the Cloud Run service account.</span>
+        </div>
+        <div class="m3-field">
+          <label for="cfg-location">Vertex AI region</label>
+          <input id="cfg-location" type="text" value="us-central1" placeholder="us-central1" />
+          <span class="field-hint">Veo 3.1 GA is served in <code>us-central1</code>.</span>
+        </div>
+        <div class="m3-field">
+          <label for="cfg-bucket">GCS bucket <span class="opt-pill">Optional</span></label>
+          <input id="cfg-bucket" type="text" placeholder="my-creative-bucket" />
+        </div>
+        <div class="m3-field">
+          <label for="cfg-gemini">Gemini multimodal model</label>
+          <select id="cfg-gemini">
+            <option value="gemini-2.5-pro">gemini-2.5-pro (GA recommended)</option>
+            <option value="gemini-2.5-flash">gemini-2.5-flash (Fast)</option>
+            <option value="gemini-3.5-flash">gemini-3.5-flash (Next-gen fast)</option>
+          </select>
+        </div>
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary btn-lg" style="width:100%;">Save configuration</button>
+        </div>
+      </form>
+    </div>
+  </aside>
+
+  <div class="toast-container" id="toast-container" aria-live="polite"></div>
+
+  <script type="module" src="/static/app.js?v=3"></script>
+</body>
+</html>
