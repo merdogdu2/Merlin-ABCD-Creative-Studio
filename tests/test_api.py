@@ -285,3 +285,12 @@ def test_docx_import_30s_and_character_reference():
             break
         assert js["status"] != "error", js
         time.sleep(0.25)
+
+
+def test_veo_third_party_ip_error_detection():
+    from backend.vertex_service import _is_veo_third_party_ip_error
+
+    assert _is_veo_third_party_ip_error(
+        "Veo generation failed: {'code': 3, 'message': 'The prompt could not be submitted due to the interests of third-party content providers. Support codes: 35561575'}"
+    )
+    assert not _is_veo_third_party_ip_error("Quota exceeded for Veo 3.1")

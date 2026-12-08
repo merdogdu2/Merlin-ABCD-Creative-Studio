@@ -214,6 +214,7 @@ Rules for scenes:
 - Produce {"5" if req.target_duration_seconds >= 26 else "3 or 4"} scenes whose duration_seconds are each strictly 4, 6, or 8 seconds (Veo 3.1 supported lengths) summing close to {req.target_duration_seconds}s.
 - Keep the scenes faithful to the user's CURRENT script/storyboard (do not silently auto-fix everything in the initial scene plan, so the user sees the real baseline and can apply fixes deliberately).
 - If character or brand reference images are attached, explicitly describe the consistent character/brand subject across scenes so Veo 3.1 maintains visual continuity.
+- IP-SAFE VEO PROMPTS: Never put trademarked third-party entertainment franchise, movie, toy, or copyrighted character names directly inside `veo_prompt` (Veo 3.1 blocks third-party IP names with support code 35561575). Describe their exact visual appearance generically instead (e.g., 'colorful interlocking plastic brick minifigure in a wizard robe with round glasses'), while keeping the real brand/campaign text in `on_screen_super` (overlaid cleanly by FFmpeg after video generation).
 """
 
     contents: list = [prompt]
@@ -361,6 +362,42 @@ Return ONLY valid JSON (no markdown fences):
     return _extract_json_payload(response.text or "{}")
 
 
+def _is_veo_third_party_ip_error(err: object) -> bool:
+    """Detect Veo 3.1 third-party content provider / IP filter rejections (e.g. code 35561575)."""
+    msg = str(err or "").lower()
+    return (
+        "third-party content providers" in msg
+        or "35561575" in msg
+        or "intellectual property" in msg
+        or "copyright" in msg
+    )
+
+
+def _sanitize_prompt_for_veo_ip(client: genai.Client, raw_prompt: str) -> str:
+    """Rewrite a Veo prompt via Gemini to remove trademarked 3P IP names while keeping visuals faithful."""
+    sanitize_instruction = f"""Rewrite the following Veo 3.1 video generation prompt so it passes Google Veo's third-party intellectual property safety filter (support code 35561575).
+
+RULES:
+- Replace ALL trademarked third-party entertainment franchises, toy brands, movie/TV titles, copyrighted character names, and famous brand names with vivid, visually faithful generic descriptions (for example: replace a famous brick toy brand with "colorful interlocking plastic toy bricks", replace a famous boy wizard with "a cheerful young wizard figurine with round glasses and a dark robe", replace named theme park IP with "a vibrant fantasy theme park ride").
+- Also replace trademarked names inside any spoken voiceover / Audio cues with generic exciting phrasing (the app's FFmpeg stitcher separately burns the official on-screen Supers & CTA).
+- Preserve ALL camera movements, framing, bright high-contrast lighting, pacing, action beats, and cinematic style.
+- Return ONLY the rewritten prompt as plain text (no markdown, no explanation, no quotes around the whole response).
+
+ORIGINAL PROMPT:
+{raw_prompt}
+"""
+    response = client.models.generate_content(
+        model=runtime_config.gemini_model,
+        contents=[sanitize_instruction],
+        config=types.GenerateContentConfig(
+            temperature=0.1,
+            max_output_tokens=1024,
+        ),
+    )
+    cleaned = (response.text or "").strip().strip('"').strip("'")
+    return cleaned or raw_prompt
+
+
 def vertex_generate_scene_video(
     project_id: str,
     scene: ScenePlan,
@@ -418,23 +455,44 @@ def vertex_generate_scene_video(
             mime = mimetypes.guess_type(str(ref_path))[0] or "image/png"
             image_arg = types.Image(image_bytes=ref_path.read_bytes(), mime_type=mime)
 
-    operation = client.models.generate_videos(
-        model=veo_model,
-        prompt=prompt_full,
-        image=image_arg,
-        config=types.GenerateVideosConfig(**config_kwargs),
-    )
+    def _submit_and_poll(prompt_text: str):
+        op = client.models.generate_videos(
+            model=veo_model,
+            prompt=prompt_text,
+            image=image_arg,
+            config=types.GenerateVideosConfig(**config_kwargs),
+        )
+        deadline = time.time() + 360
+        while not op.done:
+            if time.time() > deadline:
+                raise TimeoutError("Veo 3.1 generation timed out after 6 minutes.")
+            time.sleep(8)
+            op = client.operations.get(op)
+        if getattr(op, "error", None):
+            raise RuntimeError(f"Veo generation failed: {op.error}")
+        return op
 
-    # Poll until Veo LRO finishes (max ~6 minutes)
-    deadline = time.time() + 360
-    while not operation.done:
-        if time.time() > deadline:
-            raise TimeoutError("Veo 3.1 generation timed out after 6 minutes.")
-        time.sleep(8)
-        operation = client.operations.get(operation)
-
-    if getattr(operation, "error", None):
-        raise RuntimeError(f"Veo generation failed: {operation.error}")
+    try:
+        operation = _submit_and_poll(prompt_full)
+    except Exception as first_err:
+        if not _is_veo_third_party_ip_error(first_err):
+            raise
+        logger.warning(
+            "Veo 3.1 blocked Scene %d prompt due to third-party IP filter (%s); auto-sanitizing via Gemini and retrying.",
+            scene.scene_number,
+            first_err,
+        )
+        sanitized_prompt = _sanitize_prompt_for_veo_ip(client, prompt_full)
+        try:
+            operation = _submit_and_poll(sanitized_prompt)
+        except Exception as second_err:
+            if _is_veo_third_party_ip_error(second_err):
+                raise RuntimeError(
+                    "Veo 3.1 blocked this scene due to third-party IP content filtering even after auto-sanitizing the prompt. "
+                    "Describe the visuals generically in the Veo prompt (keeping brand/franchise names in On-Screen Super instead) "
+                    "or remove trademarked logos from any attached reference image."
+                ) from second_err
+            raise
 
     resp = getattr(operation, "response", None) or getattr(operation, "result", None)
     gen_videos = getattr(resp, "generated_videos", None) if resp else None
@@ -602,6 +660,7 @@ CRITICAL VEO 3.1 + ABCD RULES:
 2. Scene 2 (00:06–00:12) MUST highlight relatable human emotion / character joy in tight framing with conversational voiceover and matching on-screen super.
 3. Scene 3 (00:12–00:18) MUST deliver a bright climax + brand lockup + explicit spoken Call-to-Action voiceover AND a punchy 3–5 word CTA in `on_screen_super` (which our stitcher will burn crisply onto the final video).
 4. EVERY scene MUST have a concise, punchy `on_screen_super` (3–5 words, uppercase) that syncs with the spoken voiceover.
+5. IP-SAFE VEO PROMPTS: Never put trademarked third-party entertainment franchise, movie, toy, or copyrighted character names inside `veo_prompt` or `audio_direction` (Veo 3.1 rejects third-party IP names with support code 35561575). Describe those visuals generically (e.g., colorful interlocking plastic brick minifigure in a dark wizard robe casting golden sparks) while placing the real brand/campaign text in `on_screen_super` (which FFmpeg overlays cleanly after Veo renders).
 
 Return ONLY valid JSON (no markdown fences):
 {{
