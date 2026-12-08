@@ -9,11 +9,15 @@ Plus static SPA assets and generated media files.
 
 from __future__ import annotations
 
+import logging
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -289,6 +293,7 @@ def stitch_animatic(req: StitchAnimaticRequest) -> StitchAnimaticResponse:
         req.project_id,
         {
             "stitched_video_url": stitched_url,
+            "stitched_gcs_uri": gcs_uri,
             "total_duration_seconds": total_dur,
             "scenes": [s.model_dump() for s in req.scenes],
         },
@@ -306,21 +311,25 @@ def stitch_animatic(req: StitchAnimaticRequest) -> StitchAnimaticResponse:
 def assess_video(req: AssessVideoRequest) -> AssessVideoResponse:
     raw_url = req.video_url.split("?")[0]
     video_path = resolve_media_url_to_path(raw_url)
-    if not video_path:
+    snap = load_project_snapshot(req.project_id) or {}
+    gcs_uri = req.gcs_uri or snap.get("stitched_gcs_uri")
+
+    if not video_path and not gcs_uri:
         raise HTTPException(status_code=400, detail="Video file not found on server. Stitch or upload a video first.")
 
-    snap = load_project_snapshot(req.project_id) or {}
     history = snap.get("video_assessments", [])
     prev_score = history[-1]["overall_score"] if history else None
 
     try:
         if runtime_config.mode == "vertex":
-            result = vertex_assess_video(req, video_path, previous_score=prev_score)
+            result = vertex_assess_video(req, video_path, previous_score=prev_score, gcs_uri=gcs_uri)
         else:
             result = demo_assess_video(req, previous_score=prev_score)
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        logger.exception("Video assessment validation/parsing error: %s", exc)
+        raise HTTPException(status_code=400, detail=f"Video assessment error: {exc}") from exc
     except Exception as exc:
+        logger.exception("Video assessment failed: %s", exc)
         raise HTTPException(status_code=500, detail=f"Video ABCDs assessment failed: {exc}") from exc
 
     history.append(result.model_dump())

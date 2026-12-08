@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import json
+import logging
 import mimetypes
+import re
 import time
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
+
+logger = logging.getLogger(__name__)
 
 from google import genai
 from google.genai import types
@@ -52,15 +56,91 @@ def _download_gcs_uri_to_file(gcs_uri: str, dest: Path) -> Path:
 
 
 def _extract_json_payload(raw_text: str) -> dict:
-    cleaned = raw_text.strip()
+    cleaned = (raw_text or "").strip()
     if cleaned.startswith("```"):
         lines = cleaned.splitlines()
-        if lines[0].startswith("```"):
+        if lines and lines[0].startswith("```"):
             lines = lines[1:]
         if lines and lines[-1].strip() == "```":
             lines = lines[:-1]
         cleaned = "\n".join(lines).strip()
-    return json.loads(cleaned)
+    try:
+        return json.loads(cleaned)
+    except json.JSONDecodeError:
+        start = cleaned.find("{")
+        end = cleaned.rfind("}")
+        if start != -1 and end != -1 and end > start:
+            return json.loads(cleaned[start : end + 1])
+        raise
+
+
+def _normalize_status(val: Any) -> str:
+    s = str(val or "PARTIAL").strip().upper()
+    if s in ("PASS", "PASSED", "YES", "TRUE"):
+        return "PASS"
+    if s in ("FAIL", "FAILED", "NO", "FALSE"):
+        return "FAIL"
+    return "PARTIAL"
+
+
+def _parse_scene_num(val: Any) -> Optional[int]:
+    if val is None or val == "":
+        return None
+    if isinstance(val, int):
+        return val if val > 0 else None
+    m = re.search(r"(\d+)", str(val))
+    return int(m.group(1)) if m else None
+
+
+def _opt_str(val: Any) -> Optional[str]:
+    if val is None:
+        return None
+    s = str(val).strip()
+    return s if s and s.lower() != "null" else None
+
+
+def _build_feature_results(raw_features: list[dict], features_spec: list) -> list[ABCDFeatureResult]:
+    spec_map = {f.feature_id: f for f in features_spec}
+    feature_objs: list[ABCDFeatureResult] = []
+    seen_ids: set[str] = set()
+    for rf in raw_features or []:
+        if not isinstance(rf, dict):
+            continue
+        fid = str(rf.get("feature_id", "")).strip()
+        if fid in spec_map and fid not in seen_ids:
+            seen_ids.add(fid)
+            spec = spec_map[fid]
+            feature_objs.append(
+                ABCDFeatureResult(
+                    feature_id=fid,
+                    name=spec.name,
+                    pillar=spec.pillar,  # type: ignore[arg-type]
+                    status=_normalize_status(rf.get("status")),  # type: ignore[arg-type]
+                    first_5s_critical=spec.first_5s_critical,
+                    timestamp=_opt_str(rf.get("timestamp")),
+                    evidence=str(rf.get("evidence") or "Evaluated against ABCD 2.0 rubric."),
+                    recommendation=str(rf.get("recommendation") or "Maintain current execution."),
+                    target_scene_number=_parse_scene_num(rf.get("target_scene_number")),
+                    suggested_prompt_patch=_opt_str(rf.get("suggested_prompt_patch")),
+                    suggested_super_patch=_opt_str(rf.get("suggested_super_patch")),
+                )
+            )
+
+    for spec in features_spec:
+        if spec.feature_id not in seen_ids:
+            feature_objs.append(
+                ABCDFeatureResult(
+                    feature_id=spec.feature_id,
+                    name=spec.name,
+                    pillar=spec.pillar,  # type: ignore[arg-type]
+                    status="PARTIAL",
+                    first_5s_critical=spec.first_5s_critical,
+                    evidence="Signal not explicitly detailed by evaluator.",
+                    recommendation=f"Review {spec.name.lower()} before final production.",
+                    target_scene_number=1,
+                )
+            )
+    return feature_objs
 
 
 def vertex_audit_concept(req: AuditConceptRequest, project_id: str) -> AuditConceptResponse:
@@ -142,51 +222,12 @@ Rules for scenes:
         contents=contents,
         config=types.GenerateContentConfig(
             temperature=0.2,
+            max_output_tokens=8192,
             response_mime_type="application/json",
         ),
     )
     payload = _extract_json_payload(response.text or "{}")
-
-    raw_features = payload.get("features", [])
-    feature_objs: list[ABCDFeatureResult] = []
-    spec_map = {f.feature_id: f for f in features_spec}
-    seen_ids: set[str] = set()
-    for rf in raw_features:
-        fid = rf.get("feature_id", "")
-        if fid in spec_map:
-            seen_ids.add(fid)
-            spec = spec_map[fid]
-            feature_objs.append(
-                ABCDFeatureResult(
-                    feature_id=fid,
-                    name=spec.name,
-                    pillar=spec.pillar,  # type: ignore[arg-type]
-                    status=rf.get("status", "PARTIAL").upper(),  # type: ignore[arg-type]
-                    first_5s_critical=spec.first_5s_critical,
-                    timestamp=rf.get("timestamp"),
-                    evidence=rf.get("evidence", ""),
-                    recommendation=rf.get("recommendation", ""),
-                    target_scene_number=rf.get("target_scene_number"),
-                    suggested_prompt_patch=rf.get("suggested_prompt_patch"),
-                    suggested_super_patch=rf.get("suggested_super_patch"),
-                )
-            )
-
-    # Guarantee every rubric feature is present
-    for spec in features_spec:
-        if spec.feature_id not in seen_ids:
-            feature_objs.append(
-                ABCDFeatureResult(
-                    feature_id=spec.feature_id,
-                    name=spec.name,
-                    pillar=spec.pillar,  # type: ignore[arg-type]
-                    status="PARTIAL",
-                    first_5s_critical=spec.first_5s_critical,
-                    evidence="Not explicitly specified in pre-production brief.",
-                    recommendation=f"Clarify {spec.name.lower()} in the storyboard before filming.",
-                    target_scene_number=1,
-                )
-            )
+    feature_objs = _build_feature_results(payload.get("features", []), features_spec)
 
     overall, pillar_scores, verdict = compute_scores([f.model_dump() for f in feature_objs])
 
@@ -313,8 +354,9 @@ def vertex_generate_scene_video(
 
 def vertex_assess_video(
     req: AssessVideoRequest,
-    video_path: Path,
+    video_path: Optional[Path],
     previous_score: Optional[int] = None,
+    gcs_uri: Optional[str] = None,
 ) -> AssessVideoResponse:
     """Stage 3: Run multimodal YouTube ABCDs Detector evaluation on the actual rendered/uploaded MP4."""
     client = _get_vertex_client()
@@ -353,69 +395,47 @@ Return ONLY valid JSON (no markdown fences):
       "pillar": "ATTENTION|BRANDING|CONNECTION|DIRECTION",
       "status": "PASS|PARTIAL|FAIL",
       "first_5s_critical": true|false,
-      "timestamp": "00:00–00:04",
-      "evidence": "Concrete visual/audio observation from the video",
-      "recommendation": "Specific actionable creative fix",
+      "timestamp": "00:00-00:04",
+      "evidence": "Concrete concise visual/audio observation from the video",
+      "recommendation": "Specific concise actionable creative fix",
       "target_scene_number": 1,
-      "suggested_prompt_patch": "Specific Veo 3.1 prompt addition to fix this scene if status != PASS, else null",
-      "suggested_super_patch": "Specific 3-5 word super if needed, else null"
+      "suggested_prompt_patch": "Short Veo 3.1 prompt addition to fix this scene if status != PASS, else null",
+      "suggested_super_patch": "Short 3-5 word super if needed, else null"
     }}
   ]
 }}
 """
 
-    video_bytes = video_path.read_bytes()
-    video_part = types.Part.from_bytes(data=video_bytes, mime_type="video/mp4")
+    effective_gcs_uri = gcs_uri or req.gcs_uri
+    if not effective_gcs_uri and video_path and runtime_config.gcs_bucket.strip():
+        try:
+            effective_gcs_uri = upload_to_gcs_if_configured(
+                video_path,
+                f"abcd-creative-studio/{req.project_id}/assess_{video_path.name}",
+            )
+        except Exception as exc:
+            logger.warning("GCS upload fallback to inline bytes: %s", exc)
+
+    if effective_gcs_uri and effective_gcs_uri.startswith("gs://"):
+        logger.info("Running Vertex AI video ABCDs assessment via GCS URI: %s", effective_gcs_uri)
+        video_part = types.Part.from_uri(file_uri=effective_gcs_uri, mime_type="video/mp4")
+    elif video_path and video_path.exists():
+        logger.info("Running Vertex AI video ABCDs assessment via inline bytes (%d bytes)", video_path.stat().st_size)
+        video_part = types.Part.from_bytes(data=video_path.read_bytes(), mime_type="video/mp4")
+    else:
+        raise ValueError("Video file not found on server or GCS. Stitch or upload a video first.")
 
     response = client.models.generate_content(
         model=runtime_config.gemini_model,
         contents=[video_part, prompt],
         config=types.GenerateContentConfig(
             temperature=0.1,
+            max_output_tokens=8192,
             response_mime_type="application/json",
         ),
     )
     payload = _extract_json_payload(response.text or "{}")
-
-    spec_map = {f.feature_id: f for f in features_spec}
-    feature_objs: list[ABCDFeatureResult] = []
-    seen_ids: set[str] = set()
-    for rf in payload.get("features", []):
-        fid = rf.get("feature_id", "")
-        if fid in spec_map:
-            seen_ids.add(fid)
-            spec = spec_map[fid]
-            feature_objs.append(
-                ABCDFeatureResult(
-                    feature_id=fid,
-                    name=spec.name,
-                    pillar=spec.pillar,  # type: ignore[arg-type]
-                    status=rf.get("status", "PARTIAL").upper(),  # type: ignore[arg-type]
-                    first_5s_critical=spec.first_5s_critical,
-                    timestamp=rf.get("timestamp"),
-                    evidence=rf.get("evidence", ""),
-                    recommendation=rf.get("recommendation", ""),
-                    target_scene_number=rf.get("target_scene_number"),
-                    suggested_prompt_patch=rf.get("suggested_prompt_patch"),
-                    suggested_super_patch=rf.get("suggested_super_patch"),
-                )
-            )
-
-    for spec in features_spec:
-        if spec.feature_id not in seen_ids:
-            feature_objs.append(
-                ABCDFeatureResult(
-                    feature_id=spec.feature_id,
-                    name=spec.name,
-                    pillar=spec.pillar,  # type: ignore[arg-type]
-                    status="PARTIAL",
-                    first_5s_critical=spec.first_5s_critical,
-                    evidence="Signal inconclusive in animatic.",
-                    recommendation=f"Strengthen {spec.name.lower()} in next cut.",
-                    target_scene_number=1,
-                )
-            )
-
+    feature_objs = _build_feature_results(payload.get("features", []), features_spec)
     overall, pillar_scores, verdict = compute_scores([f.model_dump() for f in feature_objs])
 
     return AssessVideoResponse(
@@ -426,8 +446,8 @@ Return ONLY valid JSON (no markdown fences):
         overall_score=overall,
         verdict=verdict,  # type: ignore[arg-type]
         pillar_scores=pillar_scores,
-        executive_summary=payload.get("executive_summary", ""),
-        production_readiness_note=payload.get("production_readiness_note", ""),
+        executive_summary=str(payload.get("executive_summary") or f"Video scored {overall}/100 against YouTube ABCDs."),
+        production_readiness_note=str(payload.get("production_readiness_note") or "Review flagged criteria below before finalizing production."),
         features=feature_objs,
         previous_score=previous_score,
     )

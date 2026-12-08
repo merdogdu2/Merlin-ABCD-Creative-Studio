@@ -110,6 +110,7 @@ class AssessVideoRequest(BaseModel):
     objective: Literal["Awareness", "Consideration", "Action"] = "Awareness"
     aspect_ratio: Literal["16:9", "9:16"] = "16:9"
     video_url: str
+    gcs_uri: Optional[str] = None
     scenes: list[ScenePlan] = Field(default_factory=list)
     iteration: int = 1
 

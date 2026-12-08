@@ -679,6 +679,16 @@ async function runVideoAssessment(videoUrlOverride = null) {
   btn.disabled = true;
   btn.textContent = "Scoring video…";
 
+  // Show immediate inline progress feedback inside the scorecard panel
+  const emptyCard = $("#video-score-empty");
+  const prevEmptyHtml = emptyCard.innerHTML;
+  if (!state.videoAssessment) {
+    emptyCard.innerHTML = `
+      <span class="yt-badge">Multimodal Video Assessment Running</span>
+      <h3>Analyzing video &amp; audio against YouTube ABCDs…</h3>
+      <p class="muted">${state.config?.mode === "vertex" ? "Vertex AI Gemini is watching every frame and listening to audio cues (typically 15–30 seconds)." : "Running reactive Demo ABCDs Detector…"}</p>`;
+  }
+
   try {
     const nextIter = state.iterations.length + 1;
     const resp = await api("/api/assess-video", {
@@ -691,6 +701,7 @@ async function runVideoAssessment(videoUrlOverride = null) {
         objective: $("#input-objective").value,
         aspect_ratio: $("#input-aspect").value,
         video_url: targetUrl,
+        gcs_uri: videoUrlOverride ? null : state.stitchedGcsUri,
         scenes: state.scenes,
         iteration: nextIter,
       }),
@@ -705,6 +716,13 @@ async function runVideoAssessment(videoUrlOverride = null) {
     renderVideoScorecard();
     toast(`Video ABCDs Detector complete: ${resp.overall_score}/100`);
   } catch (err) {
+    if (!state.videoAssessment) {
+      emptyCard.innerHTML = `
+        <span class="verdict-chip fail">Assessment failed</span>
+        <h3 style="margin-top:8px;">Could not score this video</h3>
+        <p class="muted">${escapeHtml(err.message)}</p>
+        <p class="muted">Click <strong>Re-run detector</strong> on the left to retry.</p>`;
+    }
     toast(err.message, true);
   } finally {
     btn.disabled = false;
