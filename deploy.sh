@@ -25,7 +25,7 @@ gcloud run deploy "${SERVICE_NAME}" \
   --timeout=600 \
   --max-instances=1 \
   --session-affinity \
-  --set-env-vars="STUDIO_MODE=vertex,GCP_PROJECT_ID=${PROJECT_ID},GCP_LOCATION=${REGION},GCS_BUCKET=${GCS_BUCKET},GEMINI_MODEL=gemini-2.5-pro,VEO_MODEL=veo-3.1-fast-generate-001" \
+  --set-env-vars="STUDIO_MODE=vertex,GCP_PROJECT_ID=${PROJECT_ID},GCP_LOCATION=${REGION},GCS_BUCKET=${GCS_BUCKET},GEMINI_MODEL=gemini-4-argon,VEO_MODEL=veo-3.1-fast-generate-001" \
   --no-allow-unauthenticated
 
 echo ""

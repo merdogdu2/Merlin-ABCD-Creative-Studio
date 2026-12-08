@@ -32,17 +32,30 @@ from backend.schemas import (
 from backend.storage import resolve_media_url_to_path, upload_to_gcs_if_configured
 
 
-def _get_vertex_client() -> genai.Client:
+def _gemini_location_for_model(model_name: str, configured_location: str) -> str:
+    """Gemini 3.x and 4.x models on Vertex AI run on the 'global' endpoint; 2.5 runs regionally."""
+    m = (model_name or "").strip().lower()
+    if m.startswith(("gemini-3", "gemini-4")):
+        return "global"
+    return configured_location or "us-central1"
+
+
+def _get_vertex_client(for_veo: bool = False) -> genai.Client:
     project = runtime_config.gcp_project_id.strip()
     if not project:
         raise ValueError(
             "GCP_PROJECT_ID is not configured. Open Settings in the top bar and enter your "
             "Google Cloud Project ID (with Vertex AI API enabled), or switch to Demo Mode."
         )
+    configured_loc = (runtime_config.gcp_location or "us-central1").strip()
+    if for_veo:
+        location = "us-central1" if configured_loc.lower() == "global" else configured_loc
+    else:
+        location = _gemini_location_for_model(runtime_config.gemini_model, configured_loc)
     return genai.Client(
         vertexai=True,
         project=project,
-        location=runtime_config.gcp_location or "us-central1",
+        location=location,
     )
 
 
@@ -407,7 +420,7 @@ def vertex_generate_scene_video(
     character_reference_image_urls: Optional[list[str]] = None,
 ) -> tuple[Path, Optional[str]]:
     """Stage 2: Generate a single 4-8s scene clip via Veo 3.1 on Vertex AI."""
-    client = _get_vertex_client()
+    client = _get_vertex_client(for_veo=True)
 
     dur = int(scene.duration_seconds)
     if dur not in (4, 6, 8):
@@ -482,7 +495,7 @@ def vertex_generate_scene_video(
             scene.scene_number,
             first_err,
         )
-        sanitized_prompt = _sanitize_prompt_for_veo_ip(client, prompt_full)
+        sanitized_prompt = _sanitize_prompt_for_veo_ip(_get_vertex_client(for_veo=False), prompt_full)
         try:
             operation = _submit_and_poll(sanitized_prompt)
         except Exception as second_err:

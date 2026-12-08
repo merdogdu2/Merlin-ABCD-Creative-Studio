@@ -50,19 +50,29 @@ VEO_MODELS: dict[str, dict] = {
 
 GEMINI_MODELS: list[dict[str, str]] = [
     {
-        "id": "gemini-2.5-pro",
-        "label": "Gemini 2.5 Pro",
-        "notes": "GA multimodal reasoning workhorse for script & video ABCD scoring.",
+        "id": "gemini-4-argon",
+        "label": "Gemini 4 Argon (Default)",
+        "notes": "Latest frontier multimodal reasoning model (global endpoint) for deep script, PDF & video ABCD scoring.",
     },
     {
-        "id": "gemini-2.5-flash",
-        "label": "Gemini 2.5 Flash",
-        "notes": "Fast, cost-efficient multimodal auditing.",
+        "id": "gemini-4-neon",
+        "label": "Gemini 4 Neon",
+        "notes": "Production-grade Gemini 4 analytical reasoning balancing depth and speed (global endpoint).",
     },
     {
         "id": "gemini-3.5-flash",
         "label": "Gemini 3.5 Flash",
-        "notes": "Next-gen fast multimodal reasoning on Agent Platform.",
+        "notes": "GA ultra-fast multimodal model on global endpoint.",
+    },
+    {
+        "id": "gemini-3.1-pro-preview",
+        "label": "Gemini 3.1 Pro (Preview)",
+        "notes": "Gemini 3.1 deep reasoning model (global endpoint).",
+    },
+    {
+        "id": "gemini-2.5-pro",
+        "label": "Gemini 2.5 Pro",
+        "notes": "Regional GA multimodal fallback model.",
     },
 ]
 
@@ -73,7 +83,7 @@ class RuntimeConfig:
     gcp_project_id: str = field(default_factory=lambda: os.getenv("GCP_PROJECT_ID", ""))
     gcp_location: str = field(default_factory=lambda: os.getenv("GCP_LOCATION", "us-central1"))
     gcs_bucket: str = field(default_factory=lambda: os.getenv("GCS_BUCKET", ""))
-    gemini_model: str = field(default_factory=lambda: os.getenv("GEMINI_MODEL", "gemini-2.5-pro"))
+    gemini_model: str = field(default_factory=lambda: os.getenv("GEMINI_MODEL", "gemini-4-argon"))
     veo_model: str = field(default_factory=lambda: os.getenv("VEO_MODEL", "veo-3.1-fast-generate-001"))
 
     def to_dict(self) -> dict:

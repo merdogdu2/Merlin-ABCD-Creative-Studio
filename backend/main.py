@@ -262,7 +262,7 @@ async def extract_brief_document(
                     "brand_name": str(extracted.get("brand_name") or "").strip(),
                     "script_text": str(extracted.get("script_text") or "").strip(),
                     "storyboard_notes": str(extracted.get("storyboard_notes") or "").strip(),
-                    "message": f"Extracted script & visual notes from {orig_name} via Gemini 2.5 Pro (PDF also attached for audit).",
+                    "message": f"Extracted script & visual notes from {orig_name} via {runtime_config.gemini_model} (PDF also attached for audit).",
                 }
             except Exception as exc:
                 logger.warning("PDF extraction via Gemini failed (%s); attaching PDF directly.", exc)

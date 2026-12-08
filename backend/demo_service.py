@@ -537,7 +537,7 @@ def demo_audit_concept(req: AuditConceptRequest, project_id: str) -> AuditConcep
     return AuditConceptResponse(
         project_id=project_id,
         mode_used="demo",
-        model_used="demo-abcd-evaluator (simulated Gemini 2.5 Pro)",
+        model_used="demo-abcd-evaluator (simulated Gemini 4 Argon)",
         overall_score=overall,
         verdict=verdict,  # type: ignore[arg-type]
         pillar_scores=pillar_scores,
@@ -737,7 +737,7 @@ def demo_plan_remediated_scenes(
     return PlanRemediatedScenesResponse(
         project_id=req.project_id,
         mode_used="demo",
-        model_used="demo-remediation-planner (simulated Gemini 2.5 Pro)",
+        model_used="demo-remediation-planner (simulated Gemini 4 Argon)",
         aspect_ratio=detected_aspect,  # type: ignore[arg-type]
         applied_fixes_summary=fixes_summary,
         scenes=scenes,

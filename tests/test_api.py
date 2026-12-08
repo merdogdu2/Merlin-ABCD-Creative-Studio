@@ -294,3 +294,13 @@ def test_veo_third_party_ip_error_detection():
         "Veo generation failed: {'code': 3, 'message': 'The prompt could not be submitted due to the interests of third-party content providers. Support codes: 35561575'}"
     )
     assert not _is_veo_third_party_ip_error("Quota exceeded for Veo 3.1")
+
+
+def test_latest_gemini_model_default_and_endpoint_routing():
+    from backend.vertex_service import _gemini_location_for_model
+
+    cfg = client.get("/api/config").json()
+    assert cfg["gemini_model"] == "gemini-4-argon"
+    assert _gemini_location_for_model("gemini-4-argon", "us-central1") == "global"
+    assert _gemini_location_for_model("gemini-3.5-flash", "us-central1") == "global"
+    assert _gemini_location_for_model("gemini-2.5-pro", "us-central1") == "us-central1"

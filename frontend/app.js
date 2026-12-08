@@ -293,7 +293,7 @@ function syncSettingsForm() {
   $("#cfg-project").value = cfg.gcp_project_id || "";
   $("#cfg-location").value = cfg.gcp_location || "us-central1";
   $("#cfg-bucket").value = cfg.gcs_bucket || "";
-  $("#cfg-gemini").value = cfg.gemini_model || "gemini-2.5-pro";
+  $("#cfg-gemini").value = cfg.gemini_model || "gemini-4-argon";
   $("#select-veo-model").value = cfg.veo_model || "veo-3.1-fast-generate-001";
 }
 

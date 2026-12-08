@@ -7,7 +7,7 @@
 ### Pre-Production Storyboard Audit &rarr; Veo 3.1 Animatics &rarr; YouTube ABCDs Detector on Vertex AI
 
 [![Google Cloud](https://img.shields.io/badge/Google_Cloud-Vertex_AI-4285F4?style=for-the-badge&logo=google-cloud&logoColor=white)](https://cloud.google.com/vertex-ai)
-[![Gemini](https://img.shields.io/badge/Gemini-2.5_Pro-1A73E8?style=for-the-badge&logo=google-gemini&logoColor=white)](https://cloud.google.com/vertex-ai/generative-ai/docs/models/gemini)
+[![Gemini](https://img.shields.io/badge/Gemini-4_Argon-1A73E8?style=for-the-badge&logo=google-gemini&logoColor=white)](https://cloud.google.com/vertex-ai/generative-ai/docs/models/gemini)
 [![Veo 3.1](https://img.shields.io/badge/Veo_3.1-Video_Generation-34A853?style=for-the-badge&logo=google-cloud&logoColor=white)](https://cloud.google.com/vertex-ai/generative-ai/docs/video/overview)
 [![Cloud Run](https://img.shields.io/badge/Deploy-Cloud_Run_+_IAP-FBBC04?style=for-the-badge&logo=google-cloud&logoColor=black)](https://cloud.google.com/run)
 [![FastAPI](https://img.shields.io/badge/Backend-FastAPI_+_FFmpeg-009688?style=for-the-badge&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
@@ -41,7 +41,7 @@ Marketing and creative teams frequently discover that a video ad misses YouTube&
 
 ```mermaid
 flowchart LR
-    A["Script & Storyboard<br/>(Text + PNG/JPG Frames)"] --> B["Stage 1: Pre-Production Audit<br/>Vertex AI Gemini 2.5 Pro"]
+    A["Script & Storyboard<br/>(PDF/Word + PNG/JPG Frames)"] --> B["Stage 1: Pre-Production Audit<br/>Vertex AI Gemini 4 Argon (Global)"]
     B --> C["13-Feature ABCD 2.0 Scorecard<br/>+ Shot-by-Shot Veo Plan"]
     C --> D["Stage 2: Scene Generator<br/>Vertex AI Veo 3.1 (4-8s Clips)"]
     D --> E["FFmpeg Multi-Scene Stitcher<br/>24fps H.264/AAC + GCS"]
@@ -136,7 +136,7 @@ uvicorn backend.main:app --host 0.0.0.0 --port 8080 --reload
 
 Open **http://localhost:8080** in your browser:
 * Starts cleanly in **Demo Mode** (renders real H.264/AAC storyboard animatics via Pillow + FFmpeg and runs reactive ABCD scoring at `$0` spend).
-* Click the **Settings** icon in the top-right bar to enter your `GCP Project ID`, `Region` (`us-central1`), and optional `GCS Bucket`, then toggle **Vertex AI** to run live **Gemini 2.5 Pro** + **Veo 3.1**.
+* Click the **Settings** icon in the top-right bar to enter your `GCP Project ID`, `Region` (`us-central1`), and optional `GCS Bucket`, then toggle **Vertex AI** to run live **Gemini 4 Argon** (`global` endpoint) + **Veo 3.1** (`us-central1`).
 
 ### 2. Deploy to Google Cloud Run (with Enterprise IAP SSO)
 
